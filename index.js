@@ -109,6 +109,25 @@ function addPermanentOnlineUsers() {
   console.log('🤖 Permanent bot users added to online list:', PERMANENT_ONLINE_USERS);
 }
 
+// ===== ONLINE USER TRACKING FIX =====
+function trackUserOnline(username) {
+  if (!username) return;
+  onlineUsers.set(username, {
+    socketId: 'http-session',
+    username: username,
+    lastSeen: Date.now(),
+    isOnline: true
+  });
+  
+  const onlineUsersArray = Array.from(onlineUsers.keys());
+  broadcastMessage('chat:global', 'user_status_change', {
+    username: username,
+    status: 'online',
+    onlineUsers: onlineUsersArray
+  });
+  console.log(`🟢 User tracked online: ${username}`);
+}
+
 function ensureBotOnline(botUsername) {
   if (!PERMANENT_ONLINE_USERS.includes(botUsername)) return;
   const existing = onlineUsers.get(botUsername);
@@ -498,6 +517,10 @@ async function handleOAuthCallback(provider, code, res) {
       }
       console.log(`✅ New ${provider} user created:`, user.username);
     }
+    
+    // Track user online upon OAuth login
+    trackUserOnline(user.username);
+
     const token = generateToken(user);
     return { success: true, user, token };
   } catch (error) {
@@ -648,6 +671,10 @@ app.post('/api/register', async (req, res) => {
     } catch (profileError) {
       console.log('⚠️ Could not create profile:', profileError);
     }
+    
+    // Track user online upon successful registration
+    trackUserOnline(newUser[0].username);
+
     res.status(201).json({ 
       success: true, 
       message: "User registered successfully",
@@ -690,6 +717,10 @@ app.post('/api/login', async (req, res) => {
       return res.status(401).json({ success: false, error: "Invalid username or password" });
     }
     await supabase.from('users').update({ last_login: new Date().toISOString() }).eq('id', user.id);
+    
+    // Track user online upon successful login
+    trackUserOnline(user.username);
+
     const userToken = generateToken(user);
     res.json({ 
       success: true, 
@@ -793,6 +824,10 @@ app.post('/api/auth/register', async (req, res) => {
     } catch (profileError) {
       console.log('⚠️ Could not create profile:', profileError);
     }
+    
+    // Track online user
+    trackUserOnline(newUser[0].username);
+
     res.status(201).json({ 
       success: true, 
       message: "User registered successfully",
@@ -835,6 +870,10 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(401).json({ success: false, error: "Invalid username or password" });
     }
     await supabase.from('users').update({ last_login: new Date().toISOString() }).eq('id', user.id);
+    
+    // Track online user
+    trackUserOnline(user.username);
+
     const userToken = generateToken(user);
     res.json({ 
       success: true, 
@@ -885,6 +924,10 @@ app.post('/api/auth/auto-login', verifyToken, async (req, res) => {
       return res.status(403).json({ success: false, error: "Your account has been banned." });
     }
     await supabase.from('users').update({ last_login: new Date().toISOString() }).eq('id', user.id);
+    
+    // Track online user on auto login
+    trackUserOnline(user.username);
+
     res.json({ 
       success: true, 
       message: "Auto-login successful",
