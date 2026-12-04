@@ -1,3 +1,4 @@
+// --- CUT HERE ---
 const express = require('express');
 const cors = require('cors');
 const { createClient } = require('@supabase/supabase-js');
@@ -89,7 +90,40 @@ const onlineStatusTimeout = 300000; // 5 minutes = 300000 milliseconds
 // ===== PERMANENT BOT USERS =====
 const PERMANENT_ONLINE_USERS = ['AI', 'Bot'];
 
-function addPermanentOnlineUsers() {
+// ===== NEW HELPER: GET GLOBAL ONLINE USERS (DB + MEMORY) =====
+async function getGlobalOnlineUsers() {
+  let onlineList = [...PERMANENT_ONLINE_USERS];
+  try {
+    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    
+    // Check Database for users active in the last 5 minutes
+    const { data, error } = await supabase
+      .from('user_profiles')
+      .select('username, last_active')
+      .gte('last_active', fiveMinutesAgo);
+      
+    if (!error && data) {
+      data.forEach(p => {
+        if (!onlineList.includes(p.username)) {
+          onlineList.push(p.username);
+        }
+      });
+    }
+  } catch (err) {
+    console.error("Error fetching DB online users:", err);
+  }
+  
+  // Merge in-memory (works locally/Render)
+  for (let [username, data] of onlineUsers.entries()) {
+    if (!onlineList.includes(username) && data.isOnline) {
+      onlineList.push(username);
+    }
+  }
+  
+  return onlineList;
+}
+
+async function addPermanentOnlineUsers() {
   const now = Date.now();
   PERMANENT_ONLINE_USERS.forEach(username => {
     onlineUsers.set(username, {
@@ -99,7 +133,9 @@ function addPermanentOnlineUsers() {
       isOnline: true
     });
   });
-  const onlineUsersArray = Array.from(onlineUsers.keys());
+  
+  const onlineUsersArray = await getGlobalOnlineUsers();
+  
   broadcastMessage('chat:global', 'user_status_change', {
     username: 'SYSTEM',
     status: 'online',
@@ -110,8 +146,10 @@ function addPermanentOnlineUsers() {
 }
 
 // ===== ONLINE USER TRACKING FIX =====
-function trackUserOnline(username) {
+async function trackUserOnline(username) {
   if (!username) return;
+  
+  // Update Memory
   onlineUsers.set(username, {
     socketId: 'http-session',
     username: username,
@@ -119,7 +157,17 @@ function trackUserOnline(username) {
     isOnline: true
   });
   
-  const onlineUsersArray = Array.from(onlineUsers.keys());
+  // Update Database (crucial for Vercel)
+  try {
+    await supabase
+      .from('user_profiles')
+      .update({ status: 'online', last_active: new Date().toISOString() })
+      .eq('username', username);
+  } catch (err) {
+    console.error('Error updating DB online status:', err);
+  }
+
+  const onlineUsersArray = await getGlobalOnlineUsers();
   broadcastMessage('chat:global', 'user_status_change', {
     username: username,
     status: 'online',
@@ -128,7 +176,7 @@ function trackUserOnline(username) {
   console.log(`🟢 User tracked online: ${username}`);
 }
 
-function ensureBotOnline(botUsername) {
+async function ensureBotOnline(botUsername) {
   if (!PERMANENT_ONLINE_USERS.includes(botUsername)) return;
   const existing = onlineUsers.get(botUsername);
   if (!existing || !existing.isOnline) {
@@ -138,7 +186,7 @@ function ensureBotOnline(botUsername) {
       lastSeen: Date.now(),
       isOnline: true
     });
-    const onlineUsersArray = Array.from(onlineUsers.keys());
+    const onlineUsersArray = await getGlobalOnlineUsers();
     broadcastMessage('chat:global', 'user_status_change', {
       username: botUsername,
       status: 'online',
@@ -509,7 +557,8 @@ async function handleOAuthCallback(provider, code, res) {
           firstname: provider === 'google' ? providerUser.given_name : providerUser.first_name,
           lastname: provider === 'google' ? providerUser.family_name : providerUser.last_name,
           bio: '',
-          status: 'online'
+          status: 'online',
+          last_active: new Date().toISOString()
         };
         await supabase.from('user_profiles').insert([profileData]);
       } catch (profileError) {
@@ -519,7 +568,7 @@ async function handleOAuthCallback(provider, code, res) {
     }
     
     // Track user online upon OAuth login
-    trackUserOnline(user.username);
+    await trackUserOnline(user.username);
 
     const token = generateToken(user);
     return { success: true, user, token };
@@ -666,14 +715,15 @@ app.post('/api/register', async (req, res) => {
           username: username,
           display_name: username,
           avatar_url: `https://i.pravatar.cc/150?u=${username}`,
-          status: 'online'
+          status: 'online',
+          last_active: new Date().toISOString()
         }]);
     } catch (profileError) {
       console.log('⚠️ Could not create profile:', profileError);
     }
     
     // Track user online upon successful registration
-    trackUserOnline(newUser[0].username);
+    await trackUserOnline(newUser[0].username);
 
     res.status(201).json({ 
       success: true, 
@@ -719,7 +769,7 @@ app.post('/api/login', async (req, res) => {
     await supabase.from('users').update({ last_login: new Date().toISOString() }).eq('id', user.id);
     
     // Track user online upon successful login
-    trackUserOnline(user.username);
+    await trackUserOnline(user.username);
 
     const userToken = generateToken(user);
     res.json({ 
@@ -819,14 +869,15 @@ app.post('/api/auth/register', async (req, res) => {
           username: username,
           display_name: username,
           avatar_url: `https://i.pravatar.cc/150?u=${username}`,
-          status: 'online'
+          status: 'online',
+          last_active: new Date().toISOString()
         }]);
     } catch (profileError) {
       console.log('⚠️ Could not create profile:', profileError);
     }
     
     // Track online user
-    trackUserOnline(newUser[0].username);
+    await trackUserOnline(newUser[0].username);
 
     res.status(201).json({ 
       success: true, 
@@ -872,7 +923,7 @@ app.post('/api/auth/login', async (req, res) => {
     await supabase.from('users').update({ last_login: new Date().toISOString() }).eq('id', user.id);
     
     // Track online user
-    trackUserOnline(user.username);
+    await trackUserOnline(user.username);
 
     const userToken = generateToken(user);
     res.json({ 
@@ -926,7 +977,7 @@ app.post('/api/auth/auto-login', verifyToken, async (req, res) => {
     await supabase.from('users').update({ last_login: new Date().toISOString() }).eq('id', user.id);
     
     // Track online user on auto login
-    trackUserOnline(user.username);
+    await trackUserOnline(user.username);
 
     res.json({ 
       success: true, 
@@ -1142,6 +1193,7 @@ async function updateProfileHandler(req, res) {
       gender: profileData.gender || '',
       interests: profileData.interests || '',
       status: 'online',
+      last_active: now,
       updated_at: now
     };
     let result;
@@ -1197,6 +1249,10 @@ app.get('/api/user/profile', verifyToken, async (req, res) => {
     if (!username) {
       return res.status(401).json({ success: false, error: "Invalid token: no username found" });
     }
+    
+    // Track user online when fetching profile
+    await trackUserOnline(username);
+
     const { data: users, error: userError } = await supabase
       .from('users')
       .select('id, username, email, auth_provider, created_at, last_login, avatar_url, provider_data, banned')
@@ -1506,10 +1562,26 @@ app.get('/api/messages', async (req, res) => {
       if (PERMANENT_ONLINE_USERS.includes(msg.username)) {
         return { ...msg, user_status: 'online', last_seen: null };
       }
+      
+      const profile = profileMap[msg.username];
+      let userStatus = 'offline';
+      let lastSeen = null;
+      
+      if (profile) {
+        lastSeen = profile.last_seen;
+        if (profile.status === 'online' && profile.last_seen) {
+          const lastActiveTime = new Date(profile.last_seen).getTime();
+          const fiveMinsAgo = Date.now() - (5 * 60 * 1000);
+          if (lastActiveTime > fiveMinsAgo) {
+            userStatus = 'online';
+          }
+        }
+      }
+      
       return {
         ...msg,
-        user_status: profileMap[msg.username]?.status || 'offline',
-        last_seen: profileMap[msg.username]?.last_seen || null
+        user_status: userStatus,
+        last_seen: lastSeen
       };
     });
     res.json(messagesWithStatus || []);
@@ -1528,6 +1600,10 @@ app.post('/api/messages', async (req, res) => {
     if (!username || username.trim() === '') {
       return res.status(400).json({ error: "Username is required" });
     }
+    
+    // Track user online when sending a message
+    await trackUserOnline(username);
+
     const { data: user, error: userError } = await supabase
       .from('users')
       .select('banned')
@@ -1657,6 +1733,18 @@ app.get('/api/users/all', async (req, res) => {
     const allUsersData = users.map(user => {
       const profile = profileMap[user.username] || {};
       const isBot = PERMANENT_ONLINE_USERS.includes(user.username);
+      
+      let calculatedStatus = 'offline';
+      if (isBot) {
+        calculatedStatus = 'online';
+      } else if (profile.status === 'online' && profile.last_active) {
+        const lastActiveTime = new Date(profile.last_active).getTime();
+        const fiveMinsAgo = Date.now() - (5 * 60 * 1000);
+        if (lastActiveTime > fiveMinsAgo) {
+          calculatedStatus = 'online';
+        }
+      }
+
       return {
         username: user.username,
         email: user.email || '',
@@ -1676,7 +1764,7 @@ app.get('/api/users/all', async (req, res) => {
         interests: profile.interests || '',
         avatar: profile.avatar_url || user.avatar_url || `https://i.pravatar.cc/150?u=${user.username}`,
         display_name: profile.display_name || user.username,
-        status: isBot ? 'online' : (profile.status || 'offline'),
+        status: calculatedStatus,
         last_seen: isBot ? null : (profile.last_active || user.last_login),
         message_count: 0,
         post_count: 0,
@@ -3212,7 +3300,7 @@ app.delete('/messages/:id', verifyToken, async (req, res) => {
 async function saveBotResponseToSupabase(content, originalCommand, commandType = 'AI') {
   try {
     console.log(`🔄 Attempting to save ${commandType} response to Supabase...`);
-    ensureBotOnline(commandType === 'AI' ? 'AI' : 'Bot');
+    await ensureBotOnline(commandType === 'AI' ? 'AI' : 'Bot');
     const insertData = {
       content: content || `${commandType} Response`, 
       username: commandType === 'AI' ? 'AI' : 'Bot',
@@ -3532,8 +3620,8 @@ function extractImageUrlFromMessage(message) {
 // GET ONLINE USERS
 // ==============================
 
-app.get('/online-users', (req, res) => {
-  const onlineUsersArray = Array.from(onlineUsers.keys());
+app.get('/online-users', async (req, res) => {
+  const onlineUsersArray = await getGlobalOnlineUsers();
   console.log('Current online users:', onlineUsersArray);
   res.json(onlineUsersArray);
 });
@@ -3662,17 +3750,18 @@ setInterval(() => {
     }
   }
   if (removedUsers.length > 0) {
-    const onlineUsersArray = Array.from(onlineUsers.keys());
-    removedUsers.forEach(user => {
-      broadcastMessage('chat:global', 'user_status_change', {
-        username: user.username,
-        status: 'offline',
-        lastSeen: new Date(user.lastSeen).toISOString(),
-        onlineUsers: onlineUsersArray
+    getGlobalOnlineUsers().then(onlineUsersArray => {
+      removedUsers.forEach(user => {
+        broadcastMessage('chat:global', 'user_status_change', {
+          username: user.username,
+          status: 'offline',
+          lastSeen: new Date(user.lastSeen).toISOString(),
+          onlineUsers: onlineUsersArray
+        });
       });
+      console.log('🧹 Cleaned up inactive users (5min timeout):', removedUsers.map(u => u.username));
+      console.log('📊 Current online users after cleanup:', onlineUsersArray);
     });
-    console.log('🧹 Cleaned up inactive users (5min timeout):', removedUsers.map(u => u.username));
-    console.log('📊 Current online users after cleanup:', onlineUsersArray);
   }
 }, 60000);
 
