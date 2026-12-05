@@ -1,4 +1,3 @@
-// --- CUT HERE ---
 const express = require('express');
 const cors = require('cors');
 const { createClient } = require('@supabase/supabase-js');
@@ -96,10 +95,9 @@ async function getGlobalOnlineUsers() {
   try {
     const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
     
-    // Check Database for users active in the last 5 minutes
     const { data, error } = await supabase
       .from('user_profiles')
-      .select('username, last_active')
+      .select('username')
       .gte('last_active', fiveMinutesAgo);
       
     if (!error && data) {
@@ -113,7 +111,6 @@ async function getGlobalOnlineUsers() {
     console.error("Error fetching DB online users:", err);
   }
   
-  // Merge in-memory (works locally/Render)
   for (let [username, data] of onlineUsers.entries()) {
     if (!onlineList.includes(username) && data.isOnline) {
       onlineList.push(username);
@@ -149,7 +146,6 @@ async function addPermanentOnlineUsers() {
 async function trackUserOnline(username) {
   if (!username) return;
   
-  // Update Memory
   onlineUsers.set(username, {
     socketId: 'http-session',
     username: username,
@@ -157,12 +153,15 @@ async function trackUserOnline(username) {
     isOnline: true
   });
   
-  // Update Database (crucial for Vercel)
   try {
+    // UPSERT ensures Vercel updates the DB even if profile is missing
     await supabase
       .from('user_profiles')
-      .update({ status: 'online', last_active: new Date().toISOString() })
-      .eq('username', username);
+      .upsert({ 
+        username: username, 
+        status: 'online', 
+        last_active: new Date().toISOString() 
+      }, { onConflict: 'username' });
   } catch (err) {
     console.error('Error updating DB online status:', err);
   }
@@ -255,6 +254,17 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+
+// 🚨 VERCEL CACHE FIX: Prevents Vercel from caching GET requests
+app.use((req, res, next) => {
+  if (req.method === 'GET') {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  }
+  next();
+});
+
 app.use(express.static('public'));
 
 // ===== HELPER: Escape HTML for meta tags =====
@@ -722,7 +732,6 @@ app.post('/api/register', async (req, res) => {
       console.log('⚠️ Could not create profile:', profileError);
     }
     
-    // Track user online upon successful registration
     await trackUserOnline(newUser[0].username);
 
     res.status(201).json({ 
@@ -768,7 +777,6 @@ app.post('/api/login', async (req, res) => {
     }
     await supabase.from('users').update({ last_login: new Date().toISOString() }).eq('id', user.id);
     
-    // Track user online upon successful login
     await trackUserOnline(user.username);
 
     const userToken = generateToken(user);
@@ -876,7 +884,6 @@ app.post('/api/auth/register', async (req, res) => {
       console.log('⚠️ Could not create profile:', profileError);
     }
     
-    // Track online user
     await trackUserOnline(newUser[0].username);
 
     res.status(201).json({ 
@@ -922,7 +929,6 @@ app.post('/api/auth/login', async (req, res) => {
     }
     await supabase.from('users').update({ last_login: new Date().toISOString() }).eq('id', user.id);
     
-    // Track online user
     await trackUserOnline(user.username);
 
     const userToken = generateToken(user);
@@ -976,7 +982,6 @@ app.post('/api/auth/auto-login', verifyToken, async (req, res) => {
     }
     await supabase.from('users').update({ last_login: new Date().toISOString() }).eq('id', user.id);
     
-    // Track online user on auto login
     await trackUserOnline(user.username);
 
     res.json({ 
@@ -1250,7 +1255,6 @@ app.get('/api/user/profile', verifyToken, async (req, res) => {
       return res.status(401).json({ success: false, error: "Invalid token: no username found" });
     }
     
-    // Track user online when fetching profile
     await trackUserOnline(username);
 
     const { data: users, error: userError } = await supabase
@@ -1569,12 +1573,9 @@ app.get('/api/messages', async (req, res) => {
       
       if (profile) {
         lastSeen = profile.last_seen;
-        if (profile.status === 'online' && profile.last_seen) {
-          const lastActiveTime = new Date(profile.last_seen).getTime();
-          const fiveMinsAgo = Date.now() - (5 * 60 * 1000);
-          if (lastActiveTime > fiveMinsAgo) {
-            userStatus = 'online';
-          }
+        // DYNAMIC STATUS CHECK
+        if (profile.last_seen && new Date(profile.last_seen).getTime() > Date.now() - (5 * 60 * 1000)) {
+          userStatus = 'online';
         }
       }
       
@@ -1601,7 +1602,6 @@ app.post('/api/messages', async (req, res) => {
       return res.status(400).json({ error: "Username is required" });
     }
     
-    // Track user online when sending a message
     await trackUserOnline(username);
 
     const { data: user, error: userError } = await supabase
@@ -1737,12 +1737,8 @@ app.get('/api/users/all', async (req, res) => {
       let calculatedStatus = 'offline';
       if (isBot) {
         calculatedStatus = 'online';
-      } else if (profile.status === 'online' && profile.last_active) {
-        const lastActiveTime = new Date(profile.last_active).getTime();
-        const fiveMinsAgo = Date.now() - (5 * 60 * 1000);
-        if (lastActiveTime > fiveMinsAgo) {
-          calculatedStatus = 'online';
-        }
+      } else if (profile.last_active && new Date(profile.last_active).getTime() > Date.now() - (5 * 60 * 1000)) {
+        calculatedStatus = 'online';
       }
 
       return {
@@ -3429,8 +3425,12 @@ app.post('/test-message', async (req, res) => {
 
 app.post("/api/command", async (req, res) => {
   try {
-    let { message, source = 'main-chat', reply_to, reply_image_url } = req.body;
+    let { message, source = 'main-chat', reply_to, reply_image_url, username } = req.body;
     if (!message) return res.status(400).json({ reply: "❌ Message is required" });
+
+    if (username) {
+      await trackUserOnline(username);
+    }
 
     if (message.trim().startsWith('-prompt')) {
       const rest = message.trim().slice(7).trim();
@@ -3621,6 +3621,11 @@ function extractImageUrlFromMessage(message) {
 // ==============================
 
 app.get('/online-users', async (req, res) => {
+  // Explicitly disable Vercel caching
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+
   const onlineUsersArray = await getGlobalOnlineUsers();
   console.log('Current online users:', onlineUsersArray);
   res.json(onlineUsersArray);
