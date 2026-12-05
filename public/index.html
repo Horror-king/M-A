@@ -1,3 +1,4 @@
+// --- CUT HERE ---
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5351,6 +5352,7 @@
             <div class="help-answer">For any assistance, please email us at: <a href="mailto:trex28806@gmail.com">trex28806@gmail.com</a></div>
         </div>
     </div>
+// --- CUT HERE ---
     <script>
     // --- CUT HERE ---
 // Add eye icon functionality for password field
@@ -7410,7 +7412,7 @@ async function pollForPostUpdates() {
         console.error('Error polling for updates:', error);
     }
 }
-
+// --- CUT HERE ---
 // FIXED: Setup Facebook-style create post box - Now in separate container
 function setupCreatePostBox() {
     const createPostBoxContainer = document.getElementById('create-post-box-container');
@@ -9153,6 +9155,9 @@ function initSupabaseRealtime() {
                     console.warn('📡 Supabase public channel status:', status, err);
                 } else {
                     console.log('📡 Supabase public channel status:', status);
+                    if (status === 'SUBSCRIBED') {
+                        fetchOnlineUsers(); // Fetch initial list
+                    }
                 }
             });
         }
@@ -9319,6 +9324,24 @@ function cleanupSupabaseRealtime() {
     supabaseRealtimeInitializedForUser = null;
     console.log('🧹 Supabase Realtime channels cleaned up');
 }
+
+/**
+ * NEW: Fetch online users manually to ensure list is synced even if broadcasts fail.
+ */
+async function fetchOnlineUsers() {
+    try {
+        const response = await fetch('/online-users', { cache: 'no-store' });
+        if (response.ok) {
+            const users = await response.json();
+            if (Array.isArray(users)) {
+                onlineUsers = users;
+                updateOnlineUsersList(users);
+            }
+        }
+    } catch (error) {
+        console.error('❌ Failed to fetch online users:', error);
+    }
+}
 // ============================================================
 // ===== END SUPABASE REALTIME ================================
 // ============================================================
@@ -9393,6 +9416,22 @@ function initializeMainApp() {
     } catch (e) {
         console.error('❌ Failed to start Supabase Realtime:', e);
     }
+    
+    // ===== NEW: Start polling for online users and heartbeat =====
+    fetchOnlineUsers();
+    if (window.onlineUsersInterval) clearInterval(window.onlineUsersInterval);
+    window.onlineUsersInterval = setInterval(fetchOnlineUsers, 15000); // Poll online users every 15 seconds
+    
+    if (window.heartbeatInterval) clearInterval(window.heartbeatInterval);
+    window.heartbeatInterval = setInterval(() => {
+        const token = localStorage.getItem('auth_token');
+        if (token && currentUserSession?.username) {
+            // Pinging /api/user/profile triggers trackUserOnline on the backend
+            fetch('/api/user/profile', {
+                headers: { 'Authorization': `Bearer ${token}` }
+            }).catch(() => {});
+        }
+    }, 60000); // Heartbeat every 60 seconds
     
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -9541,7 +9580,7 @@ function throttle(func, limit) {
         }
     }
 }
-
+// --- CUT HERE ---
 // Debounce function to delay function execution
 function debounce(func, wait) {
     let timeout;
@@ -11247,6 +11286,10 @@ function batchMessageRender(messages, renderFunction) {
         
         // ===== SUPABASE REALTIME: clean up channels on logout =====
         try { cleanupSupabaseRealtime(); } catch (e) {}
+
+        // ===== NEW: Clear intervals =====
+        if (window.onlineUsersInterval) clearInterval(window.onlineUsersInterval);
+        if (window.heartbeatInterval) clearInterval(window.heartbeatInterval);
         
         // Clear user session from both storage locations
         clearUserSession();
@@ -11674,7 +11717,7 @@ function batchMessageRender(messages, renderFunction) {
             }
         });
     }
-
+// --- CUT HERE ---
     // ===== ENHANCED PRIVATE MESSAGING FUNCTIONS =====
 
     // Load users for private messaging from API
@@ -13719,7 +13762,7 @@ function batchMessageRender(messages, renderFunction) {
         // Load saved panel state
         loadOnlinePanelState();
     }
-
+// --- CUT HERE ---
     // ===== FIXED: Toggle online panel with proper state management =====
     function toggleOnlinePanel(panel, toggleBtn) {
         const isCollapsed = panel.classList.contains('collapsed');
