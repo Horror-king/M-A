@@ -1,3 +1,4 @@
+// --- CUT HERE ---
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6594,7 +6595,24 @@ async function loadMessages() {
     } finally { isLoadingMessages = false; }
 }
 
-function updateOnlineUsersList(onlineUsers) { updateSingleOnlineList('online-users-list', 'online-count', onlineUsers); updateSingleOnlineList('private-online-users-list', 'private-online-count', onlineUsers); }
+// 🟢 FIXED: Ensure current user is always in the online list
+function updateOnlineUsersList(onlineUsers) {
+    console.log('Updating online users list:', onlineUsers);
+    
+    let finalList = [...onlineUsers];
+    const currentUsername = currentUserSession?.username;
+    
+    // Force add the current user if they are missing
+    if (currentUsername && !finalList.includes(currentUsername)) {
+        finalList.push(currentUsername);
+    }
+    
+    // Update main chat online list
+    updateSingleOnlineList('online-users-list', 'online-count', finalList);
+    
+    // Update private AI online list
+    updateSingleOnlineList('private-online-users-list', 'private-online-count', finalList);
+}
 
 async function updateSingleOnlineList(listElementId, countElementId, onlineUsers) {
     const onlineList = document.getElementById(listElementId), onlineCount = document.getElementById(countElementId);
