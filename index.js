@@ -48,17 +48,22 @@ const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
 // ===== REALTIME BROADCAST HELPER =====
 async function broadcastMessage(topic, event, payload, isPrivate = false) {
   try {
-    await axios.post(`${SUPABASE_URL}/realtime/v1/api/broadcast`, {
+    // Use correct headers: anon key for apikey, service role for authorization
+    const response = await axios.post(`${SUPABASE_URL}/realtime/v1/api/broadcast`, {
       messages: [{ topic: topic, event: event, payload: payload, private: isPrivate }]
     }, {
       headers: {
         'Content-Type': 'application/json',
-        'apikey': SUPABASE_SERVICE_ROLE_KEY,
+        'apikey': SUPABASE_ANON_KEY, 
         'Authorization': `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`
-      }
+      },
+      timeout: 5000
     });
+    console.log(`✅ Broadcast success: ${topic} - ${event}`);
   } catch (nativeError) {
+    console.error(`❌ Native broadcast failed:`, nativeError.response?.data || nativeError.message);
     try {
+      // Fallback to RPC if native broadcast endpoint fails
       await axios.post(`${SUPABASE_URL}/rest/v1/rpc/broadcast`, {
         topic, event, payload, private: isPrivate
       }, {
@@ -66,10 +71,12 @@ async function broadcastMessage(topic, event, payload, isPrivate = false) {
           'Content-Type': 'application/json', 
           'apikey': SUPABASE_SERVICE_ROLE_KEY, 
           'Authorization': `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` 
-        }
+        },
+        timeout: 5000
       });
+      console.log(`✅ Fallback broadcast success: ${topic} - ${event}`);
     } catch (error) { 
-      console.error('❌ Broadcast error:', error.message); 
+      console.error('❌ Broadcast fallback error:', error.response?.data || error.message); 
     }
   }
 }
@@ -83,7 +90,6 @@ async function getGlobalOnlineUsers() {
   let onlineList = [...PERMANENT_ONLINE_USERS];
   try {
     const ninetySecondsAgo = new Date(Date.now() - 90 * 1000).toISOString();
-    // FIX: Use supabaseAdmin to bypass RLS and ensure we read the latest heartbeat
     const { data, error } = await supabaseAdmin
       .from('user_profiles')
       .select('username, status, last_active')
@@ -107,14 +113,12 @@ async function trackUserOnline(username) {
   onlineUsers.set(username, { socketId: 'http-session', username: username, lastSeen: Date.now(), isOnline: true });
   
   try {
-    // FIX: Use supabaseAdmin to bypass RLS
     await supabaseAdmin
       .from('user_profiles')
       .upsert({ username: username, status: 'online', last_active: new Date().toISOString() }, { onConflict: 'username' });
   } catch (err) { console.error('Error updating DB online status:', err); }
 
   const onlineUsersArray = await getGlobalOnlineUsers();
-  // FIX: Added await so Vercel doesn't terminate the function before broadcast completes
   await broadcastMessage('chat:global', 'user_status_change', { username, status: 'online', onlineUsers: onlineUsersArray });
   console.log(`🟢 User tracked online: ${username}`);
 }
@@ -123,7 +127,6 @@ async function addPermanentOnlineUsers() {
   const now = Date.now();
   PERMANENT_ONLINE_USERS.forEach(username => { onlineUsers.set(username, { socketId: 'permanent-bot-socket', username, lastSeen: now, isOnline: true }); });
   const onlineUsersArray = await getGlobalOnlineUsers();
-  // FIX: Added await
   await broadcastMessage('chat:global', 'user_status_change', { username: 'SYSTEM', status: 'online', onlineUsers: onlineUsersArray, permanent: PERMANENT_ONLINE_USERS });
 }
 
@@ -133,7 +136,6 @@ async function ensureBotOnline(botUsername) {
   if (!existing || !existing.isOnline) {
     onlineUsers.set(botUsername, { socketId: 'permanent-bot-socket', username: botUsername, lastSeen: Date.now(), isOnline: true });
     const onlineUsersArray = await getGlobalOnlineUsers();
-    // FIX: Added await
     await broadcastMessage('chat:global', 'user_status_change', { username: botUsername, status: 'online', onlineUsers: onlineUsersArray });
   }
 }
@@ -387,8 +389,10 @@ app.post('/api/messages', async (req, res) => {
     const insertData = { content: (content && content.trim() !== '') ? content.trim() : '', username: username.trim(), image_url: image_url || '', reply_to: reply_to || '', created_at: new Date().toISOString() };
     const { data, error } = await supabase.from('chatter').insert([insertData]).select();
     if (error) throw error;
-    // FIX: Added await to ensure the broadcast goes through before the serverless function ends
+    
+    // Ensure broadcast completes before Vercel terminates the function
     await broadcastMessage('chat:global', 'new_message', data[0]);
+    
     res.status(201).json(data[0]);
   } catch (error) { res.status(500).json({ error: "Failed to save message: " + error.message }); }
 });
@@ -401,7 +405,6 @@ app.delete('/api/messages/:id', verifyToken, async (req, res) => {
     if (username !== 'Admin0' && message.username !== username) return res.status(403).json({ success: false, error: 'You can only delete your own messages' });
     const { error } = await supabase.from('chatter').delete().eq('id', id);
     if (error) throw error;
-    // FIX: Added await
     await broadcastMessage('chat:global', 'message_deleted', { id });
     res.status(200).json({ success: true, message: "Message deleted successfully" });
   } catch (error) { res.status(500).json({ success: false, error: "Failed to delete message: " + error.message }); }
@@ -454,7 +457,6 @@ app.post('/api/private/messages', async (req, res) => {
     const { data, error } = await supabase.from('private_messages').insert([insertData]).select();
     if (error) return res.status(500).json({ success: false, error: "Database error: " + error.message });
     const responseData = { ...data[0], custom_message_id: messageId };
-    // FIX: Added awaits
     await broadcastMessage(`private:${receiver_username}`, 'new_private_message', responseData);
     await broadcastMessage(`private:${sender_username}`, 'private_message_sent', responseData);
     res.status(201).json({ success: true, data: responseData, custom_message_id: messageId });
