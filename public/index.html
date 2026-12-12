@@ -5837,7 +5837,7 @@ async function attachFile() {
     };
 }
 
-// ===== PART 2 =====
+// --- PART 2 CONTINUES ---
 
 function initializePrivateMessaging() { loadPrivateUsers(); setupPrivateMessageInputHandlers(); clearOldMessageTracking(); if (socket) { socket.on('new-private-message', (message) => handleNewPrivateMessage(message)); socket.on('private-typing-indicator', (data) => showPrivateTypingIndicator(data)); } showUsersPanel(); loadUnreadCounts(); }
 function toggleUserPanel() { userPanelVisible = !userPanelVisible; updateUserPanelVisibility(); saveUserPanelPreference(); const kebabDropdown = document.querySelector('.kebab-dropdown'); if (kebabDropdown) kebabDropdown.classList.remove('active'); }
@@ -6030,7 +6030,6 @@ async function loadMessages() {
     } catch (error) { const chatContainer = document.getElementById('chat-container'); if (chatContainer && chatContainer.querySelector('.chat-loading')) chatContainer.innerHTML = `<div class="no-messages" style="text-align:center;color:#e53e3e;padding:40px 20px;"><p>Failed to load messages. Please check your connection.</p><button onclick="loadMessages()" style="margin-top:10px;padding:8px 15px;background:#4267B2;color:white;border:none;border-radius:5px;cursor:pointer;">Retry</button></div>`; if (socket && socket.connected) socket.emit('request-messages'); } finally { isLoadingMessages = false; }
 }
 
-// 🟢 FIXED: Ensure current user is always in the online list
 function updateOnlineUsersList(onlineUsers) {
     let finalList = [...onlineUsers];
     const currentUsername = currentUserSession?.username;
@@ -6061,7 +6060,6 @@ function checkIfAtBottom(container) { if (!container) return true; const thresho
 function handlePrivateScroll() { if (!privateContainer || !privateGoTopBtn) return; const scrollTop = privateContainer.scrollTop; if (scrollTop > 200) { privateGoTopBtn.style.display = 'flex'; privateGoTopBtn.classList.add('visible'); } else { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } }
 function scrollPrivateToTop(e) { if (e) e.preventDefault(); if (privateContainer) privateContainer.scrollTo({ top: 0, behavior: 'smooth' }); }
 
-// 🔥 MODIFIED: visibility change now heartbeats/leaves via the new presence endpoints
 function handleVisibilityChange() {
     const username = currentUserSession?.username; if (!username) return;
     if (document.visibilityState === 'hidden') { try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} if (socket) socket.emit('user-away', username); } 
@@ -6152,7 +6150,10 @@ let supabaseClient = null, supabasePublicChannel = null, supabasePrivateChannel 
 
 function initSupabaseRealtime() {
     const username = currentUserSession && currentUserSession.username; if (!username) return;
-    if (typeof supabase === 'undefined' || !supabase || typeof supabase.createClient !== 'function') return;
+    if (typeof supabase === 'undefined' || !supabase || typeof supabase.createClient !== 'function') {
+        console.warn("Supabase SDK not loaded. Real-time features may be limited.");
+        return;
+    }
     if (supabaseRealtimeInitializedForUser === username && supabasePublicChannel && supabasePrivateChannel) return;
     if (supabaseRealtimeInitializedForUser && supabaseRealtimeInitializedForUser !== username) cleanupSupabaseRealtime();
     try {
@@ -6161,14 +6162,14 @@ function initSupabaseRealtime() {
         if (!supabasePublicChannel) {
             supabasePublicChannel = supabaseClient.channel('chat:global');
             
-            // 1. Listen for broadcast (if server succeeds)
+            // 1. Listen for broadcast
             supabasePublicChannel.on('broadcast', { event: 'new_message' }, (env) => { try { handleRealtimeNewMessage(env && env.payload ? env.payload : env); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'message_deleted' }, (env) => { try { handleRealtimeMessageDeleted(env && env.payload ? env.payload : env); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'user_status_change' }, (env) => { try { handleRealtimeUserStatus(env && env.payload ? env.payload : env); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'clear_all_messages' }, () => { try { const c = document.getElementById('chat-container'); if (c) c.innerHTML = ''; messageContentCache = {}; saveMessageCache(); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'post_deleted' }, (env) => { try { const p = env && env.payload ? env.payload : env; const postId = (p && p.id) ? p.id : p; posts = posts.filter(x => x.id !== postId); const el = document.querySelector(`[data-post-id="${postId}"]`); if (el) el.remove(); } catch (e) {} });
             
-            // 2. 🔥 FIX: Listen directly to Postgres Changes (Bypasses broadcast failure)
+            // 2. Listen directly to Postgres Changes
             supabasePublicChannel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chatter' }, (payload) => {
                 try { handleRealtimeNewMessage(payload); } catch (e) { console.error(e); }
             });
@@ -6180,24 +6181,45 @@ function initSupabaseRealtime() {
                     const status = (payload.new.status === 'online' && payload.new.last_active && new Date(payload.new.last_active).getTime() > Date.now() - 2 * 60 * 1000) ? 'online' : 'offline';
                     try { updateUserStatusIndicator(payload.new.username, status, payload.new.last_active); } catch (e) {}
                     try { updateAllMessagesFromUser(payload.new.username, status, payload.new.last_active); } catch (e) {}
-                    fetchOnlineUsers(); // Refresh online list instantly
+                    fetchOnlineUsers();
                 }
             });
             
-            supabasePublicChannel.subscribe((status) => { if (status === 'SUBSCRIBED') fetchOnlineUsers(); });
+            supabasePublicChannel.subscribe((status) => { 
+                if (status === 'SUBSCRIBED') {
+                    console.log("🔗 Real-time public channel connected");
+                    fetchOnlineUsers(); 
+                }
+            });
         }
         if (supabasePrivateChannel) { try { supabaseClient.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePrivateChannel = null; }
         
         supabasePrivateChannel = supabaseClient.channel(`private:${username}`);
         supabasePrivateChannel.on('broadcast', { event: 'new_private_message' }, (env) => { try { const msg = env && env.payload ? env.payload : env; if (typeof handleNewPrivateMessage === 'function') handleNewPrivateMessage(msg); } catch (e) {} });
-        // 🔥 FIX: Listen for Private Messages via DB
         supabasePrivateChannel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'private_messages' }, (payload) => {
             if (payload.new && (payload.new.receiver_username === username || payload.new.sender_username === username)) {
                 try { handleNewPrivateMessage(payload.new); } catch (e) {}
             }
         });
-        supabasePrivateChannel.subscribe();
+        supabasePrivateChannel.subscribe((status) => {
+            if (status === 'SUBSCRIBED') console.log("🔗 Real-time private channel connected");
+        });
         supabaseRealtimeInitializedForUser = username;
+        
+        // Fallback Polling (In case websockets drop on mobile networks)
+        if (window.realtimeFallbackInterval) clearInterval(window.realtimeFallbackInterval);
+        window.realtimeFallbackInterval = setInterval(async () => {
+            if (document.visibilityState === 'visible' && currentUserSession?.username) {
+                try {
+                    const response = await fetch(`/api/messages?page=0&limit=5`);
+                    if (response.ok) {
+                        const messages = await response.json();
+                        messages.forEach(msg => handleRealtimeNewMessage(msg));
+                    }
+                } catch (e) {}
+            }
+        }, 4000);
+
     } catch (e) { console.error('❌ Failed to init Supabase Realtime:', e); }
 }
 
@@ -6205,13 +6227,35 @@ function handleRealtimeNewMessage(payloadOrMessage) {
     let message = payloadOrMessage;
     if (payloadOrMessage && payloadOrMessage.new) { message = payloadOrMessage.new; }
     if (!message || !message.id) return;
-    if (document.querySelector(`[data-id="${message.id}"]`)) return;
+    if (document.querySelector(`[data-id="${message.id}"]`)) return; // Prevents duplicates
+    
     const isOwnMessage = message.username === currentUserSession?.username;
-    if (isOwnMessage) { const orphan = document.querySelector('.message.sent:not([data-id])'); if (orphan) { const stored = orphan.dataset.content; const incoming = message.content != null ? message.content : ''; if (stored === incoming) { orphan.dataset.id = message.id; orphan.setAttribute('data-id', message.id); if (message.image_url) orphan.dataset.imageUrl = message.image_url; return; } } }
-    messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache();
+    
+    // If it's our own message, check if we already displayed an "orphan" version
+    if (isOwnMessage) { 
+        const orphan = document.querySelector('.message.sent:not([data-id])'); 
+        if (orphan) { 
+            const stored = orphan.dataset.content; 
+            const incoming = message.content != null ? message.content : ''; 
+            if (stored === incoming) { 
+                orphan.dataset.id = message.id; 
+                orphan.setAttribute('data-id', message.id); 
+                if (message.image_url) orphan.dataset.imageUrl = message.image_url; 
+                return; 
+            } 
+        } 
+    }
+    
+    messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; 
+    saveMessageCache();
+    
     let replyImageUrl = pendingReplyImages && pendingReplyImages[message.id] ? pendingReplyImages[message.id] : null;
+    
     displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to || null, message.username, message.id, true, message.user_status || null, message.last_seen || null, message.image_url || null, replyImageUrl);
-    if (document.visibilityState !== 'visible' && !isOwnMessage) { try { showNotification(message.username, message.content); } catch (e) {} }
+    
+    if (document.visibilityState !== 'visible' && !isOwnMessage) { 
+        try { showNotification(message.username, message.content); } catch (e) {} 
+    }
 }
 
 function handleRealtimeMessageDeleted(payloadOrId) {
@@ -6221,7 +6265,7 @@ function handleRealtimeMessageDeleted(payloadOrId) {
 }
 
 function handleRealtimeUserStatus(data) { if (!data) return; if (Array.isArray(data.onlineUsers)) { onlineUsers = data.onlineUsers; try { updateOnlineUsersList(onlineUsers); } catch (e) {} } if (data.username && data.status) { try { updateAllMessagesFromUser(data.username, data.status, data.lastSeen); } catch (e) {} try { updateUserStatusIndicator(data.username, data.status, data.lastSeen); } catch (e) {} } }
-function cleanupSupabaseRealtime() { try { if (supabasePublicChannel && supabaseClient) supabaseClient.removeChannel(supabasePublicChannel); } catch (e) {} try { if (supabasePrivateChannel && supabaseClient) supabaseClient.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePublicChannel = null; supabasePrivateChannel = null; supabaseRealtimeInitializedForUser = null; }
+function cleanupSupabaseRealtime() { try { if (supabasePublicChannel && supabaseClient) supabaseClient.removeChannel(supabasePublicChannel); } catch (e) {} try { if (supabasePrivateChannel && supabaseClient) supabaseClient.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePublicChannel = null; supabasePrivateChannel = null; supabaseRealtimeInitializedForUser = null; if (window.realtimeFallbackInterval) clearInterval(window.realtimeFallbackInterval); }
 
 async function fetchOnlineUsers() {
     try {
@@ -6414,6 +6458,6 @@ const currentUserForInit = currentUserSession?.username;
 if (currentUserForInit) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); }
 document.addEventListener('click', function (e) { if (e.target.tagName === 'IMG' && e.target.closest('.message')) openZoom(e.target.src); });
 // --- END OF JAVASCRIPT CODE ---
-</script>
+    </script>
 </body>
 </html>
