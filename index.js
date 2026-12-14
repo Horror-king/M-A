@@ -78,17 +78,18 @@ async function broadcastMessage(topic, event, payload, isPrivate = false) {
 
 // Track online users
 const onlineUsers = new Map();
+const onlineStatusTimeout = 2 * 60 * 1000; // 2 minutes
 const PERMANENT_ONLINE_USERS = ['AI', 'Bot'];
 
 async function getGlobalOnlineUsers() {
   let onlineList = [...PERMANENT_ONLINE_USERS];
   try {
-    // Changed from 90 to 60 seconds for faster sync
-    const sixtySecondsAgo = new Date(Date.now() - 60 * 1000).toISOString();
+    // Use the exact same threshold as the message status checks (2 minutes)
+    const threshold = new Date(Date.now() - onlineStatusTimeout).toISOString();
     const { data, error } = await supabaseAdmin
       .from('user_profiles')
       .select('username, status, last_active')
-      .gte('last_active', sixtySecondsAgo);
+      .gte('last_active', threshold);
       
     if (!error && data) {
       data.forEach(p => {
@@ -110,14 +111,19 @@ async function trackUserOnline(username) {
   onlineUsers.set(username, { socketId: 'http-session', username: username, lastSeen: Date.now(), isOnline: true });
   
   try {
-    await supabaseAdmin
-      .from('user_profiles')
-      .upsert({ username: username, status: 'online', last_active: new Date().toISOString() }, { onConflict: 'username' });
+    // Use safe update/insert instead of upsert to avoid constraint errors
+    const { data: existing } = await supabaseAdmin.from('user_profiles').select('id').eq('username', username).limit(1);
+    if (existing && existing.length > 0) {
+      const { error } = await supabaseAdmin.from('user_profiles').update({ status: 'online', last_active: new Date().toISOString() }).eq('username', username);
+      if (error) console.error('Update error in trackUserOnline:', error);
+    } else {
+      const { error } = await supabaseAdmin.from('user_profiles').insert({ username: username, status: 'online', last_active: new Date().toISOString() });
+      if (error) console.error('Insert error in trackUserOnline:', error);
+    }
   } catch (err) { console.error('Error updating DB online status:', err); }
 
   const onlineUsersArray = await getGlobalOnlineUsers();
   await broadcastMessage('chat:global', 'user_status_change', { username, status: 'online', onlineUsers: onlineUsersArray });
-  console.log(`🟢 User tracked online: ${username}`);
 }
 
 async function addPermanentOnlineUsers() {
@@ -518,7 +524,6 @@ function extractImageUrlFromMessage(message) { if (!message) return null; if (me
 
 app.get('/online-users', async (req, res) => { res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate'); res.setHeader('Pragma', 'no-cache'); res.setHeader('Expires', '0'); const onlineUsersArray = await getGlobalOnlineUsers(); res.json(onlineUsersArray); });
 
-// 🔥 PRESENCE ENDPOINTS
 app.post('/api/presence/heartbeat', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   try {
