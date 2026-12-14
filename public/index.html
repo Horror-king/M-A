@@ -6323,7 +6323,7 @@ function initializeMainApp() {
     if (window.onlineUsersInterval) clearInterval(window.onlineUsersInterval);
     window.onlineUsersInterval = setInterval(fetchOnlineUsers, 15000);
     
-    // 🔥 FIXED: Reduced heartbeat to 20 seconds for faster cross-browser updates
+    // 🔥 FIXED: Reduced heartbeat to 15 seconds for instant cross-browser updates
     if (window.heartbeatInterval) clearInterval(window.heartbeatInterval);
     window.heartbeatInterval = setInterval(() => {
         const uname = currentUserSession?.username;
@@ -6338,7 +6338,7 @@ function initializeMainApp() {
             }
         })
         .catch(() => {});
-    }, 20000);
+    }, 15000);
     
     try { document.addEventListener('visibilitychange', handleVisibilityChange); } catch (e) {}
     try { window.addEventListener('beforeunload', handleBeforeUnload); } catch (e) {}
