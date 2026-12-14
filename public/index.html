@@ -1,4 +1,3 @@
-// --- CUT HERE ---
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5354,12 +5353,10 @@
     </div>
 <script>
 // --- CUT HERE ---
-// Safely mock Socket.IO to prevent console errors on Vercel
 if (typeof io === 'undefined') {
     window.io = function() { return { on: function() {}, emit: function() {}, connected: false, disconnect: function() {} }; };
 }
 
-// Add eye icon functionality for password field
 function setupPasswordToggle() {
     const passwordInput = document.getElementById('auth-password');
     const toggleButton = document.getElementById('toggle-password');
@@ -5376,7 +5373,6 @@ function setupPasswordToggle() {
     }
 }
 
-// ===== OAUTH FUNCTIONS =====
 async function getOAuthInfo() { try { const response = await fetch('/api/auth/oauth-info'); if (response.ok) return await response.json(); return null; } catch (error) { return null; } }
 async function loginWithGoogle() { try { const authBox = document.querySelector('.auth-box'); const originalContent = authBox.innerHTML; authBox.innerHTML = `<div style="text-align: center; padding: 20px;"><div class="loading-spinner" style="border: 4px solid #f3f3f3; border-top: 4px solid #4285F4; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 0 auto 15px;"></div><p style="color: #65676b;">Connecting to Google...</p></div>`; const response = await fetch('/api/auth/google'); const data = await response.json(); if (data.success && data.auth_url) window.location.href = data.auth_url; else throw new Error(data.error || 'Failed to get Google OAuth URL'); } catch (error) { document.querySelector('.auth-box').innerHTML = originalContent; showError(`Google login failed: ${error.message}`); setupPasswordToggle(); } }
 async function loginWithFacebook() { try { const authBox = document.querySelector('.auth-box'); const originalContent = authBox.innerHTML; authBox.innerHTML = `<div style="text-align: center; padding: 20px;"><div class="loading-spinner" style="border: 4px solid #f3f3f3; border-top: 4px solid #1877F2; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 0 auto 15px;"></div><p style="color: #65676b;">Connecting to Facebook...</p></div>`; const response = await fetch('/api/auth/facebook'); const data = await response.json(); if (data.success && data.auth_url) window.location.href = data.auth_url; else throw new Error(data.error || 'Failed to get Facebook OAuth URL'); } catch (error) { document.querySelector('.auth-box').innerHTML = originalContent; showError(`Facebook login failed: ${error.message}`); setupPasswordToggle(); } }
@@ -5539,7 +5535,6 @@ function renderMessages(messages, isFirstLoad = false) {
     usersToUpdate.forEach(username => { updateUserStatusIndicator(username); }); saveMessageCache();
 }
 
-// ===== ALL USERS =====
 let allUsersList = [], filteredUsers = [], currentFilter = 'all', currentSearchQuery = '';
 let isUsersLoaded = false, usersLoadStarted = false, usersRefreshInterval = null, pendingPostId = null;
 
@@ -5619,7 +5614,6 @@ function showContainer(containerId) {
     const dropdown = document.getElementById('dropdown'); if (dropdown) dropdown.style.display = 'none'; const kebabDropdown = document.querySelector('.kebab-dropdown'); if (kebabDropdown) kebabDropdown.classList.remove('active');
 }
 
-// Posts functionality
 let posts = [], lastUpdateTimestamp = null, currentPostMedia = [];
 function initializePosts() { loadPosts(); setupPostInputHandlers(); setupCreatePostBox(); setInterval(pollForPostUpdates, 5000); if (typeof socket !== 'undefined' && socket) socket.on('new-post', (post) => addPostToFeed(post)); }
 async function loadPosts() { try { const currentUser = currentUserSession?.username; const response = await fetch(`/api/posts?username=${currentUser || ''}`); if (response.ok) { posts = await response.json(); renderPosts(); lastUpdateTimestamp = new Date().toISOString(); } else loadPostsFromLocalStorage(); } catch (error) { loadPostsFromLocalStorage(); } }
@@ -5627,7 +5621,6 @@ function loadPostsFromLocalStorage() { const localPosts = JSON.parse(localStorag
 async function pollForPostUpdates() { try { const response = await fetch(`/api/posts/updates?lastUpdate=${lastUpdateTimestamp}`); if (response.ok) { const data = await response.json(); if (data.success && data.posts.length > 0) { data.posts.forEach(updatedPost => { const existingIndex = posts.findIndex(p => p.id === updatedPost.id); if (existingIndex >= 0) posts[existingIndex] = updatedPost; else posts.unshift(updatedPost); }); renderPosts(); lastUpdateTimestamp = data.timestamp; } } } catch (error) {} }
 function debounce(func, wait) { let timeout; return function(...args) { const later = () => { clearTimeout(timeout); func(...args); }; clearTimeout(timeout); timeout = setTimeout(later, wait); }; }
 
-// ===== YOUR EXISTING VARIABLES =====
 let isLogin = true, longPressTimer, isLongPress = false;
 const badWords = ['fuck', 'nigga', 'shit', 'bitch', 'asshole'], spamTracker = {}, SPAM_LIMIT = 5, SPAM_WINDOW = 10000, BAN_DURATION = 60000, bannedUsers = {}, warnedUsers = {};
 const SECRET_CODE = "456i"; let failedAttempts = 0; const MAX_ATTEMPTS = 3; let isLockedOut = false, lockoutTimeout = null;
@@ -6030,8 +6023,9 @@ async function loadMessages() {
     } catch (error) { const chatContainer = document.getElementById('chat-container'); if (chatContainer && chatContainer.querySelector('.chat-loading')) chatContainer.innerHTML = `<div class="no-messages" style="text-align:center;color:#e53e3e;padding:40px 20px;"><p>Failed to load messages. Please check your connection.</p><button onclick="loadMessages()" style="margin-top:10px;padding:8px 15px;background:#4267B2;color:white;border:none;border-radius:5px;cursor:pointer;">Retry</button></div>`; if (socket && socket.connected) socket.emit('request-messages'); } finally { isLoadingMessages = false; }
 }
 
+// 🔥 FIXED: Strict deduplication applied here
 function updateOnlineUsersList(onlineUsers) {
-    let finalList = [...onlineUsers];
+    let finalList = Array.from(new Set(onlineUsers));
     const currentUsername = currentUserSession?.username;
     if (currentUsername && !finalList.includes(currentUsername)) finalList.push(currentUsername);
     updateSingleOnlineList('online-users-list', 'online-count', finalList);
@@ -6115,7 +6109,6 @@ document.addEventListener('DOMContentLoaded', function() { const overlay = docum
 
 function setupPrivateMessageInputHandlers() { const input = document.getElementById('private-message-input'), sendButton = document.getElementById('private-messages-send-button'); if (input && sendButton) { input.addEventListener('input', () => { autoResize(input); const hasText = input.value.trim().length > 0; sendButton.disabled = !hasText; sendButton.classList.toggle('enabled', hasText); setupPrivateMessageTypingHandlers(); }); input.addEventListener('keypress', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendPrivateMessageToUser(); } }); sendButton.disabled = true; sendButton.classList.remove('enabled'); } }
 
-// ===== CHECKERS GAME =====
 let gameRoomCode = null, currentBoard = null, gameCurrentTurn = null, gameWinner = null, yourRole = null, selectedPiece = null, validMovesList = [], lastMove = null;
 function getPieceSymbol(piece) { if (piece === 1) return '⚪'; if (piece === 2) return '⚫'; if (piece === 3 || piece === 4) return '👑'; return ''; }
 function isKingPiece(piece) { return piece === 3 || piece === 4; }
@@ -6142,7 +6135,6 @@ const currentUser = currentUserSession?.username;
 if (currentUser) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); }
 document.addEventListener('click', function (e) { if (e.target.tagName === 'IMG' && e.target.closest('.message')) openZoom(e.target.src); });
 
-// ==== SUPABASE REALTIME (FIXED: Uses Postgres Changes directly) ====
 const SUPABASE_URL = 'https://rqissetffrnkfzfgsngm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJxaXNzZXRmZnJua2Z6ZmdzbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkxNzU2NzIsImV4cCI6MjA3NDc1MTY3Mn0.6tCuI4yhn3EXlua9na4kkgMqX6PL00GxjEuY0QG2bTg';
 
@@ -6162,21 +6154,14 @@ function initSupabaseRealtime() {
         if (!supabasePublicChannel) {
             supabasePublicChannel = supabaseClient.channel('chat:global');
             
-            // 1. Listen for broadcast
             supabasePublicChannel.on('broadcast', { event: 'new_message' }, (env) => { try { handleRealtimeNewMessage(env && env.payload ? env.payload : env); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'message_deleted' }, (env) => { try { handleRealtimeMessageDeleted(env && env.payload ? env.payload : env); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'user_status_change' }, (env) => { try { handleRealtimeUserStatus(env && env.payload ? env.payload : env); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'clear_all_messages' }, () => { try { const c = document.getElementById('chat-container'); if (c) c.innerHTML = ''; messageContentCache = {}; saveMessageCache(); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'post_deleted' }, (env) => { try { const p = env && env.payload ? env.payload : env; const postId = (p && p.id) ? p.id : p; posts = posts.filter(x => x.id !== postId); const el = document.querySelector(`[data-post-id="${postId}"]`); if (el) el.remove(); } catch (e) {} });
             
-            // 2. Listen directly to Postgres Changes
-            supabasePublicChannel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chatter' }, (payload) => {
-                try { handleRealtimeNewMessage(payload); } catch (e) { console.error(e); }
-            });
-            supabasePublicChannel.on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'chatter' }, (payload) => {
-                try { handleRealtimeMessageDeleted(payload); } catch (e) { console.error(e); }
-            });
-            supabasePublicChannel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'user_profiles' }, (payload) => {
+            // Listen to ALL changes on user_profiles (INSERT, UPDATE, DELETE)
+            supabasePublicChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'user_profiles' }, (payload) => {
                 if (payload.new && payload.new.username) {
                     const status = (payload.new.status === 'online' && payload.new.last_active && new Date(payload.new.last_active).getTime() > Date.now() - 2 * 60 * 1000) ? 'online' : 'offline';
                     try { updateUserStatusIndicator(payload.new.username, status, payload.new.last_active); } catch (e) {}
@@ -6187,7 +6172,6 @@ function initSupabaseRealtime() {
             
             supabasePublicChannel.subscribe((status) => { 
                 if (status === 'SUBSCRIBED') {
-                    console.log("🔗 Real-time public channel connected");
                     fetchOnlineUsers(); 
                 }
             });
@@ -6201,12 +6185,9 @@ function initSupabaseRealtime() {
                 try { handleNewPrivateMessage(payload.new); } catch (e) {}
             }
         });
-        supabasePrivateChannel.subscribe((status) => {
-            if (status === 'SUBSCRIBED') console.log("🔗 Real-time private channel connected");
-        });
+        supabasePrivateChannel.subscribe();
         supabaseRealtimeInitializedForUser = username;
         
-        // Fallback Polling (In case websockets drop on mobile networks)
         if (window.realtimeFallbackInterval) clearInterval(window.realtimeFallbackInterval);
         window.realtimeFallbackInterval = setInterval(async () => {
             if (document.visibilityState === 'visible' && currentUserSession?.username) {
@@ -6227,11 +6208,10 @@ function handleRealtimeNewMessage(payloadOrMessage) {
     let message = payloadOrMessage;
     if (payloadOrMessage && payloadOrMessage.new) { message = payloadOrMessage.new; }
     if (!message || !message.id) return;
-    if (document.querySelector(`[data-id="${message.id}"]`)) return; // Prevents duplicates
+    if (document.querySelector(`[data-id="${message.id}"]`)) return; 
     
     const isOwnMessage = message.username === currentUserSession?.username;
     
-    // If it's our own message, check if we already displayed an "orphan" version
     if (isOwnMessage) { 
         const orphan = document.querySelector('.message.sent:not([data-id])'); 
         if (orphan) { 
@@ -6264,9 +6244,22 @@ function handleRealtimeMessageDeleted(payloadOrId) {
     if (!id) return; const el = document.querySelector(`[data-id="${id}"]`); if (el) el.remove(); if (messageContentCache[id]) { delete messageContentCache[id]; saveMessageCache(); } if (typeof replyToMessageId !== 'undefined' && replyToMessageId === id) { try { updateReplyPreviewDeleted(); } catch (e) {} }
 }
 
-function handleRealtimeUserStatus(data) { if (!data) return; if (Array.isArray(data.onlineUsers)) { onlineUsers = data.onlineUsers; try { updateOnlineUsersList(onlineUsers); } catch (e) {} } if (data.username && data.status) { try { updateAllMessagesFromUser(data.username, data.status, data.lastSeen); } catch (e) {} try { updateUserStatusIndicator(data.username, data.status, data.lastSeen); } catch (e) {} } }
+// 🔥 FIXED: Strict deduplication applied here
+function handleRealtimeUserStatus(data) { 
+    if (!data) return; 
+    if (Array.isArray(data.onlineUsers)) { 
+        const unique = Array.from(new Set(data.onlineUsers));
+        onlineUsers = unique;
+        try { updateOnlineUsersList(unique); } catch (e) {} 
+    } 
+    if (data.username && data.status) { 
+        try { updateAllMessagesFromUser(data.username, data.status, data.lastSeen); } catch (e) {} 
+        try { updateUserStatusIndicator(data.username, data.status, data.lastSeen); } catch (e) {} 
+    } 
+}
 function cleanupSupabaseRealtime() { try { if (supabasePublicChannel && supabaseClient) supabaseClient.removeChannel(supabasePublicChannel); } catch (e) {} try { if (supabasePrivateChannel && supabaseClient) supabaseClient.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePublicChannel = null; supabasePrivateChannel = null; supabaseRealtimeInitializedForUser = null; if (window.realtimeFallbackInterval) clearInterval(window.realtimeFallbackInterval); }
 
+// 🔥 FIXED: Strict deduplication applied here
 async function fetchOnlineUsers() {
     try {
         let response = await fetch('/api/presence/online', { cache: 'no-store' });
@@ -6274,12 +6267,15 @@ async function fetchOnlineUsers() {
         if (response.ok) {
             const data = await response.json();
             const users = Array.isArray(data) ? data : (data && Array.isArray(data.onlineUsers) ? data.onlineUsers : null);
-            if (Array.isArray(users)) { onlineUsers = users; updateOnlineUsersList(users); }
+            if (Array.isArray(users)) { 
+                const uniqueUsers = Array.from(new Set(users));
+                onlineUsers = uniqueUsers; 
+                updateOnlineUsersList(uniqueUsers); 
+            }
         }
     } catch (error) { console.warn('⚠️ Failed to fetch online users:', error.message); }
 }
 
-// ===== CORE INITIALIZATION =====
 let isAppInitialized = false;
 
 function initializeMainApp() {
@@ -6312,7 +6308,13 @@ function initializeMainApp() {
         try { 
             fetch('/api/presence/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: myUsername }) })
             .then(res => res.json())
-            .then(data => { if (data.success && data.onlineUsers) updateOnlineUsersList(data.onlineUsers); })
+            .then(data => { 
+                if (data.success && data.onlineUsers) {
+                    const unique = Array.from(new Set(data.onlineUsers));
+                    onlineUsers = unique;
+                    updateOnlineUsersList(unique);
+                }
+            })
             .catch(() => {}); 
         } catch (e) {}
     }
@@ -6321,15 +6323,22 @@ function initializeMainApp() {
     if (window.onlineUsersInterval) clearInterval(window.onlineUsersInterval);
     window.onlineUsersInterval = setInterval(fetchOnlineUsers, 15000);
     
+    // 🔥 FIXED: Reduced heartbeat to 20 seconds for faster cross-browser updates
     if (window.heartbeatInterval) clearInterval(window.heartbeatInterval);
     window.heartbeatInterval = setInterval(() => {
         const uname = currentUserSession?.username;
         if (!uname) return;
         fetch('/api/presence/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: uname }) })
         .then(res => res.json())
-        .then(data => { if (data.success && data.onlineUsers) updateOnlineUsersList(data.onlineUsers); })
+        .then(data => { 
+            if (data.success && data.onlineUsers) {
+                const unique = Array.from(new Set(data.onlineUsers));
+                onlineUsers = unique;
+                updateOnlineUsersList(unique);
+            }
+        })
         .catch(() => {});
-    }, 30000);
+    }, 20000);
     
     try { document.addEventListener('visibilitychange', handleVisibilityChange); } catch (e) {}
     try { window.addEventListener('beforeunload', handleBeforeUnload); } catch (e) {}
@@ -6371,7 +6380,6 @@ document.addEventListener('DOMContentLoaded', async function() {
 
 function throttle(func, limit) { let inThrottle; return function() { const args = arguments, context = this; if (!inThrottle) { func.apply(context, args); inThrottle = true; setTimeout(() => inThrottle = false, limit); } }; }
 
-// ===== POSTS FUNCTIONS =====
 function setupCreatePostBox() { const createPostBoxContainer = document.getElementById('create-post-box-container'); if (!createPostBoxContainer) return; const existingBox = createPostBoxContainer.querySelector('.create-post-box'); if (existingBox) existingBox.remove(); const currentUser = currentUserSession?.username; if (!currentUser) return; const userProfile = getUserProfile(currentUser); const createPostBox = document.createElement('div'); createPostBox.className = 'create-post-box'; createPostBox.onclick = openCreatePostModal; createPostBox.innerHTML = `<div class="create-post-header"><img class="create-post-avatar" src="${userProfile.avatar || `https://i.pravatar.cc/50?u=${currentUser}`}" alt="Your Avatar"><div class="create-post-input">What's on your mind?</div></div><div class="create-post-actions"><div class="create-post-action" onclick="event.stopPropagation(); openImageUpload()"><i class="fas fa-image" style="color: #45bd62;"></i> Photo</div><div class="create-post-action" onclick="event.stopPropagation(); openVideoUpload()"><i class="fas fa-video" style="color: #f5533d;"></i> Video</div><div class="create-post-action" onclick="event.stopPropagation(); openLocationShare()"><i class="fas fa-map-marker-alt" style="color: #f7b928;"></i> Location</div></div>`; createPostBoxContainer.appendChild(createPostBox); }
 function createPostsContainer() { const postsSection = document.getElementById('posts'); if (!postsSection) return; const existingMainContainer = postsSection.querySelector('.posts-main-container'); if (existingMainContainer) existingMainContainer.remove(); const mainContainer = document.createElement('div'); mainContainer.className = 'posts-main-container'; const createPostBoxContainer = document.createElement('div'); createPostBoxContainer.id = 'create-post-box-container'; createPostBoxContainer.className = 'create-post-box-container'; const postsContainer = document.createElement('div'); postsContainer.id = 'posts-container'; postsContainer.className = 'posts-container'; mainContainer.appendChild(createPostBoxContainer); mainContainer.appendChild(postsContainer); postsSection.appendChild(mainContainer); }
 function createPostElement(post) {
