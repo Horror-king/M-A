@@ -84,18 +84,32 @@ const PERMANENT_ONLINE_USERS = ['AI', 'Bot'];
 async function getGlobalOnlineUsers() {
   let onlineList = [...PERMANENT_ONLINE_USERS];
   try {
-    // Use the exact same threshold as the message status checks (2 minutes)
     const threshold = new Date(Date.now() - onlineStatusTimeout).toISOString();
-    const { data, error } = await supabaseAdmin
+    
+    // 1. Check user_profiles for heartbeats
+    const { data: profiles, error: profileErr } = await supabaseAdmin
       .from('user_profiles')
       .select('username, status, last_active')
       .gte('last_active', threshold);
       
-    if (!error && data) {
-      data.forEach(p => {
+    if (!profileErr && profiles) {
+      profiles.forEach(p => {
         if (!onlineList.includes(p.username)) onlineList.push(p.username);
       });
     }
+
+    // 2. Fallback: Check chatter table. If they sent a message in the last 2 mins, they are online.
+    const { data: messages, error: msgErr } = await supabaseAdmin
+      .from('chatter')
+      .select('username, created_at')
+      .gte('created_at', threshold);
+    
+    if (!msgErr && messages) {
+        messages.forEach(m => {
+            if (m.username && !onlineList.includes(m.username)) onlineList.push(m.username);
+        });
+    }
+
   } catch (err) { console.error("Error fetching DB online users:", err); }
   
   for (let [username, data] of onlineUsers.entries()) {
@@ -111,18 +125,34 @@ async function trackUserOnline(username) {
   onlineUsers.set(username, { socketId: 'http-session', username: username, lastSeen: Date.now(), isOnline: true });
   
   try {
-    // Use safe update/insert instead of upsert to avoid constraint errors
-    const { data: existing } = await supabaseAdmin.from('user_profiles').select('id').eq('username', username).limit(1);
-    if (existing && existing.length > 0) {
-      const { error } = await supabaseAdmin.from('user_profiles').update({ status: 'online', last_active: new Date().toISOString() }).eq('username', username);
-      if (error) console.error('Update error in trackUserOnline:', error);
-    } else {
-      const { error } = await supabaseAdmin.from('user_profiles').insert({ username: username, status: 'online', last_active: new Date().toISOString() });
-      if (error) console.error('Insert error in trackUserOnline:', error);
+    const now = new Date().toISOString();
+    
+    // Try to update the profile using case-insensitive match (ilike)
+    const { data: updated, error: updateErr } = await supabaseAdmin
+      .from('user_profiles')
+      .update({ status: 'online', last_active: now })
+      .ilike('username', username)
+      .select('id');
+
+    if (updateErr) {
+      console.error('Update error in trackUserOnline:', updateErr);
+    } else if (!updated || updated.length === 0) {
+      // Profile doesn't exist, try to create it safely
+      const { data: user } = await supabaseAdmin.from('users').select('id').ilike('username', username).limit(1).single();
+      if (user) {
+        const { error: insertErr } = await supabaseAdmin.from('user_profiles').insert({
+          user_id: user.id,
+          username: username,
+          status: 'online',
+          last_active: now
+        });
+        if (insertErr) console.error('Insert error in trackUserOnline:', insertErr);
+      }
     }
   } catch (err) { console.error('Error updating DB online status:', err); }
 
   const onlineUsersArray = await getGlobalOnlineUsers();
+  console.log("🟢 Broadcasting online users array:", onlineUsersArray);
   await broadcastMessage('chat:global', 'user_status_change', { username, status: 'online', onlineUsers: onlineUsersArray });
 }
 
@@ -320,12 +350,12 @@ async function updateProfileHandler(req, res) {
     const { data: users, error: userError } = await supabase.from('users').select('id').ilike('username', username).limit(1);
     if (userError || !users || users.length === 0) return res.status(404).json({ success: false, error: "User not found" });
     const userId = users[0].id;
-    const { data: existingProfiles, error: checkError } = await supabase.from('user_profiles').select('id').eq('username', username).limit(1);
+    const { data: existingProfiles, error: checkError } = await supabase.from('user_profiles').select('id').ilike('username', username).limit(1);
     if (checkError && checkError.code === '42P01') return res.status(500).json({ success: false, error: "Profile table does not exist." });
     const now = new Date().toISOString();
     const profileUpdateData = { username, user_id: userId, display_name: profileData.display_name || username, avatar_url: profileData.avatar || profileData.avatar_url || `https://i.pravatar.cc/150?u=${username}`, bio: profileData.bio || '', location: profileData.location || '', firstname: profileData.firstname || '', lastname: profileData.lastname || '', age: profileData.age || null, gender: profileData.gender || '', interests: profileData.interests || '', status: 'online', last_active: now, updated_at: now };
     let result;
-    if (existingProfiles && existingProfiles.length > 0) result = await supabase.from('user_profiles').update(profileUpdateData).eq('username', username).select();
+    if (existingProfiles && existingProfiles.length > 0) result = await supabase.from('user_profiles').update(profileUpdateData).ilike('username', username).select();
     else result = await supabase.from('user_profiles').insert([{ ...profileUpdateData, created_at: now }]).select();
     if (result.error) return res.status(500).json({ success: false, error: "Failed to save profile: " + result.error.message });
     const savedProfile = result.data[0];
@@ -340,7 +370,7 @@ app.get('/api/user/profile', verifyToken, async (req, res) => {
     const { data: users, error: userError } = await supabase.from('users').select('*').ilike('username', username).limit(1);
     if (userError || !users || users.length === 0) return res.status(404).json({ success: false, error: "User not found" });
     const user = users[0];
-    const { data: profiles } = await supabase.from('user_profiles').select('*').eq('username', username).limit(1);
+    const { data: profiles } = await supabase.from('user_profiles').select('*').ilike('username', username).limit(1);
     let profileData = profiles && profiles[0] ? profiles[0] : { username, firstname: '', lastname: '', bio: '', age: null, gender: '', location: '', interests: '', avatar_url: user.avatar_url || `https://i.pravatar.cc/150?u=${username}`, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), display_name: username, status: 'online' };
     const completeProfile = { username, email: user.email, user_id: user.id, auth_provider: user.auth_provider || 'local', created_at: user.created_at, last_login: user.last_login, avatar_url: user.avatar_url, provider_data: user.provider_data, banned: user.banned || false, firstname: profileData.firstname || '', lastname: profileData.lastname || '', bio: profileData.bio || '', age: profileData.age || null, gender: profileData.gender || '', location: profileData.location || '', interests: profileData.interests || '', avatar: profileData.avatar_url || user.avatar_url || `https://i.pravatar.cc/150?u=${username}`, display_name: profileData.display_name || username, status: profileData.status || 'online', profile_created_at: profileData.created_at, profile_updated_at: profileData.updated_at };
     res.json({ success: true, profile: completeProfile });
@@ -353,7 +383,7 @@ app.get('/api/user/profile/:username', async (req, res) => {
   try {
     const { username } = req.params;
     if (PERMANENT_ONLINE_USERS.includes(username)) return res.json({ success: true, profile: { username, firstname: '', lastname: '', bio: '', age: null, gender: '', location: '', interests: '', avatar: `https://i.pravatar.cc/150?u=${username}`, display_name: username, status: 'online', last_active: null, last_seen: null } });
-    const { data: profiles, error } = await supabase.from('user_profiles').select('*').eq('username', username).limit(1);
+    const { data: profiles, error } = await supabase.from('user_profiles').select('*').ilike('username', username).limit(1);
     if (error) return res.status(500).json({ success: false, error: "Database error" });
     if (!profiles || profiles.length === 0) return res.json({ success: true, profile: { username, firstname: '', lastname: '', bio: '', age: null, gender: '', location: '', interests: '', avatar: `https://i.pravatar.cc/150?u=${username}` } });
     res.json({ success: true, profile: { ...profiles[0], avatar: profiles[0].avatar_url || `https://i.pravatar.cc/150?u=${username}` } });
@@ -540,7 +570,7 @@ app.post('/api/presence/leave', async (req, res) => {
     const { username } = req.body; if (!username) return res.status(400).json({ success: false, error: "Username is required" });
     if (PERMANENT_ONLINE_USERS.includes(username)) return res.json({ success: true, message: "Bots stay online permanently" });
     onlineUsers.delete(username);
-    await supabaseAdmin.from('user_profiles').update({ status: 'offline', last_active: new Date(Date.now() - 10 * 60 * 1000).toISOString() }).eq('username', username);
+    await supabaseAdmin.from('user_profiles').update({ status: 'offline', last_active: new Date(Date.now() - 10 * 60 * 1000).toISOString() }).ilike('username', username);
     const onlineUsersArray = await getGlobalOnlineUsers();
     await broadcastMessage('chat:global', 'user_status_change', { username, status: 'offline', onlineUsers: onlineUsersArray });
     res.json({ success: true, onlineUsers: onlineUsersArray });
@@ -564,7 +594,7 @@ async function updateUserStatusOnline(username) { try { await supabase.from('use
 
 app.get('/api/messages/:id', async (req, res) => { try { const { data, error } = await supabase.from('chatter').select('*').eq('id', req.params.id).single(); if (error) return res.status(404).json({ error: 'Message not found' }); res.json(data); } catch (error) { res.status(500).json({ error: 'Server error' }); } });
 app.put('/api/messages/:id', async (req, res) => { try { const { content } = req.body; if (!content) return res.status(400).json({ error: 'Content is required' }); const { data, error } = await supabase.from('chatter').update({ content, updated_at: new Date().toISOString() }).eq('id', req.params.id).select(); if (error) return res.status(500).json({ error: 'Failed to update message' }); await broadcastMessage('chat:global', 'message_updated', data[0]); res.json(data[0]); } catch (error) { res.status(500).json({ error: 'Server error' }); } });
-app.get('/api/user/last-seen/:username', async (req, res) => { try { const { username } = req.params; if (PERMANENT_ONLINE_USERS.includes(username)) return res.json({ username, status: 'online', last_seen: null }); const { data: profiles, error } = await supabase.from('user_profiles').select('last_active, status').eq('username', username).limit(1); if (error) return res.status(500).json({ error: 'Database error' }); if (!profiles || profiles.length === 0) return res.json({ username, status: 'offline', last_seen: null, message: 'User not found' }); res.json({ username, status: profiles[0].status || 'offline', last_seen: profiles[0].last_active }); } catch (error) { res.status(500).json({ error: 'Server error' }); } });
+app.get('/api/user/last-seen/:username', async (req, res) => { try { const { username } = req.params; if (PERMANENT_ONLINE_USERS.includes(username)) return res.json({ username, status: 'online', last_seen: null }); const { data: profiles, error } = await supabase.from('user_profiles').select('last_active, status').ilike('username', username).limit(1); if (error) return res.status(500).json({ error: 'Database error' }); if (!profiles || profiles.length === 0) return res.json({ username, status: 'offline', last_seen: null, message: 'User not found' }); res.json({ username, status: profiles[0].status || 'offline', last_seen: profiles[0].last_active }); } catch (error) { res.status(500).json({ error: 'Server error' }); } });
 
 app.post('/api/auth/link-account', verifyToken, async (req, res) => { try { const { provider, code } = req.body; const userId = req.user.id; if (!provider || !code) return res.status(400).json({ success: false, error: "Provider and authorization code required" }); const result = await handleOAuthCallback(provider, code, res); if (!result.success) return res.status(400).json({ success: false, error: result.error }); const { data: existingLinked } = await supabase.from('users').select('id, username').eq('auth_provider', provider).eq('provider_id', result.user.provider_id).neq('id', userId).limit(1); if (existingLinked && existingLinked.length > 0) return res.status(409).json({ success: false, error: `Already linked to user: ${existingLinked[0].username}` }); await supabase.from('users').update({ auth_provider: provider, provider_id: result.user.provider_id, provider_data: result.user.provider_data, avatar_url: result.user.avatar_url || req.user.avatar_url, email_verified: result.user.email_verified || false, updated_at: new Date().toISOString() }).eq('id', userId); const newToken = generateToken({ ...req.user, auth_provider: provider }); res.json({ success: true, message: `${provider} account linked successfully`, auth_provider: provider, token: newToken }); } catch (error) { res.status(500).json({ success: false, error: error.message }); } });
 app.post('/api/auth/unlink-account', verifyToken, async (req, res) => { try { const { data: user } = await supabase.from('users').select('password_hash').eq('id', req.user.id).limit(1); if (!user || user.length === 0) return res.status(404).json({ success: false, error: "User not found" }); if (!user[0].password_hash) return res.status(400).json({ success: false, error: "Cannot unlink OAuth account. Please set a password first." }); await supabase.from('users').update({ auth_provider: 'local', provider_id: null, provider_data: null, updated_at: new Date().toISOString() }).eq('id', req.user.id); const newToken = generateToken({ ...req.user, auth_provider: 'local' }); res.json({ success: true, message: "Account unlinked successfully", auth_provider: 'local', token: newToken }); } catch (error) { res.status(500).json({ success: false, error: error.message }); } });
