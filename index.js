@@ -48,7 +48,6 @@ const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
 // ===== REALTIME BROADCAST HELPER =====
 async function broadcastMessage(topic, event, payload, isPrivate = false) {
   try {
-    // Use correct headers: anon key for apikey, service role for authorization
     const response = await axios.post(`${SUPABASE_URL}/realtime/v1/api/broadcast`, {
       messages: [{ topic: topic, event: event, payload: payload, private: isPrivate }]
     }, {
@@ -59,11 +58,8 @@ async function broadcastMessage(topic, event, payload, isPrivate = false) {
       },
       timeout: 5000
     });
-    console.log(`✅ Broadcast success: ${topic} - ${event}`);
   } catch (nativeError) {
-    console.error(`❌ Native broadcast failed:`, nativeError.response?.data || nativeError.message);
     try {
-      // Fallback to RPC if native broadcast endpoint fails
       await axios.post(`${SUPABASE_URL}/rest/v1/rpc/broadcast`, {
         topic, event, payload, private: isPrivate
       }, {
@@ -74,7 +70,6 @@ async function broadcastMessage(topic, event, payload, isPrivate = false) {
         },
         timeout: 5000
       });
-      console.log(`✅ Fallback broadcast success: ${topic} - ${event}`);
     } catch (error) { 
       console.error('❌ Broadcast fallback error:', error.response?.data || error.message); 
     }
@@ -83,17 +78,17 @@ async function broadcastMessage(topic, event, payload, isPrivate = false) {
 
 // Track online users
 const onlineUsers = new Map();
-const onlineStatusTimeout = 2 * 60 * 1000; // 2 minutes
 const PERMANENT_ONLINE_USERS = ['AI', 'Bot'];
 
 async function getGlobalOnlineUsers() {
   let onlineList = [...PERMANENT_ONLINE_USERS];
   try {
-    const ninetySecondsAgo = new Date(Date.now() - 90 * 1000).toISOString();
+    // Changed from 90 to 60 seconds for faster sync
+    const sixtySecondsAgo = new Date(Date.now() - 60 * 1000).toISOString();
     const { data, error } = await supabaseAdmin
       .from('user_profiles')
       .select('username, status, last_active')
-      .gte('last_active', ninetySecondsAgo);
+      .gte('last_active', sixtySecondsAgo);
       
     if (!error && data) {
       data.forEach(p => {
@@ -105,7 +100,9 @@ async function getGlobalOnlineUsers() {
   for (let [username, data] of onlineUsers.entries()) {
     if (!onlineList.includes(username) && data.isOnline) onlineList.push(username);
   }
-  return onlineList;
+  
+  // Absolute deduplication
+  return Array.from(new Set(onlineList));
 }
 
 async function trackUserOnline(username) {
@@ -389,10 +386,7 @@ app.post('/api/messages', async (req, res) => {
     const insertData = { content: (content && content.trim() !== '') ? content.trim() : '', username: username.trim(), image_url: image_url || '', reply_to: reply_to || '', created_at: new Date().toISOString() };
     const { data, error } = await supabase.from('chatter').insert([insertData]).select();
     if (error) throw error;
-    
-    // Ensure broadcast completes before Vercel terminates the function
     await broadcastMessage('chat:global', 'new_message', data[0]);
-    
     res.status(201).json(data[0]);
   } catch (error) { res.status(500).json({ error: "Failed to save message: " + error.message }); }
 });
@@ -591,7 +585,6 @@ async function ensureBotUsersExist() {
 
 addPermanentOnlineUsers();
 ensureBotUsersExist();
-// The 5-minute bot update interval is kept.
 setInterval(() => { addPermanentOnlineUsers(); ensureBotUsersExist(); }, 5 * 60 * 1000);
 
 app.use((err, req, res, next) => { res.status(err.status || 500).json({ success: false, error: err.message || 'Internal server error' }); });
