@@ -1,3 +1,4 @@
+// --- CUT HERE ---
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5897,7 +5898,7 @@ function displayPrivateUserMessage(text, sender, timestamp, username) {
     setTimeout(() => { messagesContainer.scrollTop = messagesContainer.scrollHeight; }, 10);
 }
 
-// 🔥 FIXED: Private message send now always uses HTTP API (socket is mocked on Vercel)
+// 🔥 FIXED: Private message send now displays instantly and always posts to HTTP API
 async function sendPrivateMessageToUser() {
     if (!currentPrivateChatUser) {
         showError('Please select a user to message');
@@ -5905,6 +5906,7 @@ async function sendPrivateMessageToUser() {
     }
 
     const input = document.getElementById('private-message-input');
+    if (!input) return;
     const content = input.value.trim();
     if (!content) return;
 
@@ -5915,10 +5917,21 @@ async function sendPrivateMessageToUser() {
     if (lastSentMessages.private[messageKey] && Date.now() - lastSentMessages.private[messageKey] < 3000) return;
     lastSentMessages.private[messageKey] = Date.now();
 
+    // 1) Show the message immediately in the sender's chat (optimistic UI)
+    displayPrivateUserMessage(content, 'sent', new Date().toISOString(), currentUser);
+
+    // 2) Clear the input right away
+    input.value = '';
+    autoResize(input);
+    const sendButton = document.getElementById('private-messages-send-button');
+    if (sendButton) {
+        sendButton.disabled = true;
+        sendButton.classList.remove('enabled');
+    }
+
+    // 3) Send to backend
     try {
         const token = localStorage.getItem('auth_token');
-
-        // Always use the HTTP API. Do NOT use socket.emit here because socket is mocked on Vercel.
         const response = await fetch('/api/private/messages', {
             method: 'POST',
             headers: {
@@ -5941,31 +5954,22 @@ async function sendPrivateMessageToUser() {
         const savedMsg = result.data || result;
         const msgId = savedMsg.id || savedMsg.custom_message_id;
 
-        // Mark this message as already displayed so realtime echo does not duplicate it
+        // Prevent realtime echo from duplicating the optimistic message
         const displayKey = `display-${currentUser}-${currentPrivateChatUser}-${content}-${msgId || ''}`;
         lastSentMessages.private[displayKey] = Date.now();
-
-        // Show the message immediately in the sender's chat
-        displayPrivateUserMessage(
-            content,
-            'sent',
-            savedMsg.created_at || new Date().toISOString(),
-            currentUser
-        );
-
-        input.value = '';
-        autoResize(input);
-
-        const sendButton = document.getElementById('private-messages-send-button');
-        if (sendButton) {
-            sendButton.disabled = true;
-            sendButton.classList.remove('enabled');
-        }
+        lastSentMessages.private[`display-${currentUser}-${currentPrivateChatUser}-${content}-`] = Date.now();
 
         loadPrivateUsers();
     } catch (error) {
         showError(error.message || 'Failed to send message');
         delete lastSentMessages.private[messageKey];
+
+        // Remove the last optimistic message from the chat container
+        const container = document.getElementById('private-chat-messages');
+        if (container) {
+            const msgs = container.querySelectorAll('.private-message.sent');
+            if (msgs.length > 0) msgs[msgs.length - 1].remove();
+        }
     }
 }
 
@@ -6162,7 +6166,41 @@ function getCurrentChatContainer() { const activeContainers = document.querySele
 
 document.addEventListener('DOMContentLoaded', function() { const overlay = document.getElementById('overlay'); if (overlay) overlay.addEventListener('click', function() { document.querySelectorAll('.about-container, .features-container, .help-container, .secret-code-container, .sql-editor-container, .profile-container').forEach(container => { container.style.display = 'none'; }); this.style.display = 'none'; showContainer('chat'); }); document.addEventListener('keydown', function(e) { if (e.key === 'Escape') { const overlay = document.getElementById('overlay'); if (overlay && overlay.style.display === 'block') hideContainer('chat'); } }); document.addEventListener('click', function(e) { const popup = document.getElementById('user-profile-popup'); if (popup && popup.style.display === 'flex' && e.target === popup) hideUserProfile(); }); });
 
-function setupPrivateMessageInputHandlers() { const input = document.getElementById('private-message-input'), sendButton = document.getElementById('private-messages-send-button'); if (input && sendButton) { input.addEventListener('input', () => { autoResize(input); const hasText = input.value.trim().length > 0; sendButton.disabled = !hasText; sendButton.classList.toggle('enabled', hasText); setupPrivateMessageTypingHandlers(); }); input.addEventListener('keypress', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendPrivateMessageToUser(); } }); sendButton.disabled = true; sendButton.classList.remove('enabled'); } }
+// 🔥 FIXED: Attach both click and Enter handlers reliably to the private message button
+function setupPrivateMessageInputHandlers() {
+    const input = document.getElementById('private-message-input');
+    const sendButton = document.getElementById('private-messages-send-button');
+    if (!input || !sendButton) return;
+
+    // Clone to remove any previously attached listeners safely
+    const newSendButton = sendButton.cloneNode(true);
+    sendButton.parentNode.replaceChild(newSendButton, sendButton);
+
+    const finalSendButton = document.getElementById('private-messages-send-button');
+
+    input.addEventListener('input', () => {
+        autoResize(input);
+        const hasText = input.value.trim().length > 0;
+        finalSendButton.disabled = !hasText;
+        finalSendButton.classList.toggle('enabled', hasText);
+        setupPrivateMessageTypingHandlers();
+    });
+
+    input.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            sendPrivateMessageToUser();
+        }
+    });
+
+    finalSendButton.addEventListener('click', (e) => {
+        e.preventDefault();
+        sendPrivateMessageToUser();
+    });
+
+    finalSendButton.disabled = true;
+    finalSendButton.classList.remove('enabled');
+}
 
 let gameRoomCode = null, currentBoard = null, gameCurrentTurn = null, gameWinner = null, yourRole = null, selectedPiece = null, validMovesList = [], lastMove = null;
 function getPieceSymbol(piece) { if (piece === 1) return '⚪'; if (piece === 2) return '⚫'; if (piece === 3 || piece === 4) return '👑'; return ''; }
@@ -6215,7 +6253,6 @@ function initSupabaseRealtime() {
             supabasePublicChannel.on('broadcast', { event: 'clear_all_messages' }, () => { try { const c = document.getElementById('chat-container'); if (c) c.innerHTML = ''; messageContentCache = {}; saveMessageCache(); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'post_deleted' }, (env) => { try { const p = env && env.payload ? env.payload : env; const postId = (p && p.id) ? p.id : p; posts = posts.filter(x => x.id !== postId); const el = document.querySelector(`[data-post-id="${postId}"]`); if (el) el.remove(); } catch (e) {} });
             
-            // Listen to ALL changes on user_profiles (INSERT, UPDATE, DELETE)
             supabasePublicChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'user_profiles' }, (payload) => {
                 if (payload.new && payload.new.username) {
                     const status = (payload.new.status === 'online' && payload.new.last_active && new Date(payload.new.last_active).getTime() > Date.now() - 2 * 60 * 1000) ? 'online' : 'offline';
@@ -6378,7 +6415,6 @@ function initializeMainApp() {
     if (window.onlineUsersInterval) clearInterval(window.onlineUsersInterval);
     window.onlineUsersInterval = setInterval(fetchOnlineUsers, 15000);
     
-    // 🔥 FIXED: Reduced heartbeat to 15 seconds for instant cross-browser updates
     if (window.heartbeatInterval) clearInterval(window.heartbeatInterval);
     window.heartbeatInterval = setInterval(() => {
         const uname = currentUserSession?.username;
@@ -6521,6 +6557,6 @@ const currentUserForInit = currentUserSession?.username;
 if (currentUserForInit) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); }
 document.addEventListener('click', function (e) { if (e.target.tagName === 'IMG' && e.target.closest('.message')) openZoom(e.target.src); });
 // --- END OF JAVASCRIPT CODE ---
-    </script>
+</script>
 </body>
 </html>
