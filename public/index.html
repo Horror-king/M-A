@@ -5897,21 +5897,76 @@ function displayPrivateUserMessage(text, sender, timestamp, username) {
     setTimeout(() => { messagesContainer.scrollTop = messagesContainer.scrollHeight; }, 10);
 }
 
+// 🔥 FIXED: Private message send now always uses HTTP API (socket is mocked on Vercel)
 async function sendPrivateMessageToUser() {
-    if (!currentPrivateChatUser) { showError('Please select a user to message'); return; }
-    const input = document.getElementById('private-message-input'), content = input.value.trim(); if (!content) return;
-    const currentUser = currentUserSession?.username, messageKey = `${currentUser}-${currentPrivateChatUser}-${content}`;
+    if (!currentPrivateChatUser) {
+        showError('Please select a user to message');
+        return;
+    }
+
+    const input = document.getElementById('private-message-input');
+    const content = input.value.trim();
+    if (!content) return;
+
+    const currentUser = currentUserSession?.username;
+    if (!currentUser) return showError('You must be logged in');
+
+    const messageKey = `${currentUser}-${currentPrivateChatUser}-${content}`;
     if (lastSentMessages.private[messageKey] && Date.now() - lastSentMessages.private[messageKey] < 3000) return;
     lastSentMessages.private[messageKey] = Date.now();
+
     try {
         const token = localStorage.getItem('auth_token');
-        if (socket) socket.emit('send-private-message-socket', { sender_username: currentUser, receiver_username: currentPrivateChatUser, content });
-        else { const response = await fetch('/api/private/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' }, body: JSON.stringify({ sender_username: currentUser, receiver_username: currentPrivateChatUser, content }) }); if (!response.ok) throw new Error('Failed to send message'); }
-        displayPrivateUserMessage(content, 'sent', new Date().toISOString(), currentUser);
-        input.value = ''; autoResize(input);
-        const sendButton = document.getElementById('private-messages-send-button'); if (sendButton) { sendButton.disabled = true; sendButton.classList.remove('enabled'); }
+
+        // Always use the HTTP API. Do NOT use socket.emit here because socket is mocked on Vercel.
+        const response = await fetch('/api/private/messages', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': token ? `Bearer ${token}` : ''
+            },
+            body: JSON.stringify({
+                sender_username: currentUser,
+                receiver_username: currentPrivateChatUser,
+                content
+            })
+        });
+
+        if (!response.ok) {
+            const err = await response.json().catch(() => ({}));
+            throw new Error(err.error || 'Failed to send message');
+        }
+
+        const result = await response.json();
+        const savedMsg = result.data || result;
+        const msgId = savedMsg.id || savedMsg.custom_message_id;
+
+        // Mark this message as already displayed so realtime echo does not duplicate it
+        const displayKey = `display-${currentUser}-${currentPrivateChatUser}-${content}-${msgId || ''}`;
+        lastSentMessages.private[displayKey] = Date.now();
+
+        // Show the message immediately in the sender's chat
+        displayPrivateUserMessage(
+            content,
+            'sent',
+            savedMsg.created_at || new Date().toISOString(),
+            currentUser
+        );
+
+        input.value = '';
+        autoResize(input);
+
+        const sendButton = document.getElementById('private-messages-send-button');
+        if (sendButton) {
+            sendButton.disabled = true;
+            sendButton.classList.remove('enabled');
+        }
+
         loadPrivateUsers();
-    } catch (error) { showError('Failed to send message'); delete lastSentMessages.private[messageKey]; }
+    } catch (error) {
+        showError(error.message || 'Failed to send message');
+        delete lastSentMessages.private[messageKey];
+    }
 }
 
 function handleNewPrivateMessage(message) {
