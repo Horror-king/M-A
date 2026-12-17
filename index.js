@@ -86,7 +86,6 @@ async function getGlobalOnlineUsers() {
   try {
     const threshold = new Date(Date.now() - onlineStatusTimeout).toISOString();
     
-    // 1. Check user_profiles for heartbeats
     const { data: profiles, error: profileErr } = await supabaseAdmin
       .from('user_profiles')
       .select('username, status, last_active')
@@ -98,7 +97,6 @@ async function getGlobalOnlineUsers() {
       });
     }
 
-    // 2. Fallback: Check chatter table. If they sent a message in the last 2 mins, they are online.
     const { data: messages, error: msgErr } = await supabaseAdmin
       .from('chatter')
       .select('username, created_at')
@@ -116,7 +114,6 @@ async function getGlobalOnlineUsers() {
     if (!onlineList.includes(username) && data.isOnline) onlineList.push(username);
   }
   
-  // Absolute deduplication
   return Array.from(new Set(onlineList));
 }
 
@@ -127,7 +124,6 @@ async function trackUserOnline(username) {
   try {
     const now = new Date().toISOString();
     
-    // Try to update the profile using case-insensitive match (ilike)
     const { data: updated, error: updateErr } = await supabaseAdmin
       .from('user_profiles')
       .update({ status: 'online', last_active: now })
@@ -137,7 +133,6 @@ async function trackUserOnline(username) {
     if (updateErr) {
       console.error('Update error in trackUserOnline:', updateErr);
     } else if (!updated || updated.length === 0) {
-      // Profile doesn't exist, try to create it safely
       const { data: user } = await supabaseAdmin.from('users').select('id').ilike('username', username).limit(1).single();
       if (user) {
         const { error: insertErr } = await supabaseAdmin.from('user_profiles').insert({
@@ -152,7 +147,6 @@ async function trackUserOnline(username) {
   } catch (err) { console.error('Error updating DB online status:', err); }
 
   const onlineUsersArray = await getGlobalOnlineUsers();
-  console.log("🟢 Broadcasting online users array:", onlineUsersArray);
   await broadcastMessage('chat:global', 'user_status_change', { username, status: 'online', onlineUsers: onlineUsersArray });
 }
 
@@ -475,16 +469,17 @@ app.get('/api/create-user-profiles-table', async (req, res) => { try { const { d
 
 app.get('/api/test-profile', async (req, res) => { try { const { username } = req.query; if (!username) return res.status(400).json({ success: false, error: "Username query parameter is required" }); const { data: profiles, error } = await supabase.from('user_profiles').select('*').eq('username', username).limit(1); if (error) return res.status(500).json({ success: false, error: error.message }); if (!profiles || profiles.length === 0) return res.json({ success: true, message: "No profile found" }); res.json({ success: true, profile: profiles[0] }); } catch (error) { res.status(500).json({ success: false, error: error.message }); } });
 
+// ===== PRIVATE MESSAGES (FIXED: using supabaseAdmin to bypass RLS) =====
 app.post('/api/private/messages', async (req, res) => {
   try {
     const { sender_username, receiver_username, content, image_url } = req.body;
     if (!sender_username || !receiver_username) return res.status(400).json({ success: false, error: "Sender and receiver required" });
     if ((!content || content.trim() === '') && !image_url) return res.status(400).json({ success: false, error: "Content or image required" });
-    const { data: sender } = await supabase.from('users').select('banned').ilike('username', sender_username).limit(1).single();
+    const { data: sender } = await supabaseAdmin.from('users').select('banned').ilike('username', sender_username).limit(1).single();
     if (sender && sender.banned) return res.status(403).json({ success: false, error: "You are banned" });
     const messageId = `msg_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     const insertData = { sender_username, receiver_username, content: content ? content.trim() : '', image_url: image_url || null, read: false, created_at: new Date().toISOString(), message_id: messageId };
-    const { data, error } = await supabase.from('private_messages').insert([insertData]).select();
+    const { data, error } = await supabaseAdmin.from('private_messages').insert([insertData]).select();
     if (error) return res.status(500).json({ success: false, error: "Database error: " + error.message });
     const responseData = { ...data[0], custom_message_id: messageId };
     await broadcastMessage(`private:${receiver_username}`, 'new_private_message', responseData);
@@ -493,13 +488,13 @@ app.post('/api/private/messages', async (req, res) => {
   } catch (error) { res.status(500).json({ success: false, error: error.message }); }
 });
 
-app.get('/api/private/conversations', async (req, res) => { try { const { username } = req.query; if (!username) return res.status(400).json({ error: "Username required" }); const { data: messages, error } = await supabase.from('private_messages').select('*').or(`sender_username.eq.${username},receiver_username.eq.${username}`).order('created_at', { ascending: false }); if (error) return res.status(500).json({ error: error.message }); const conversationMap = new Map(); (messages || []).forEach(msg => { const otherUser = msg.sender_username === username ? msg.receiver_username : msg.sender_username; if (!conversationMap.has(otherUser)) { conversationMap.set(otherUser, { username: otherUser, lastMessage: msg.content, lastMessageTime: msg.created_at, unread: msg.receiver_username === username && !msg.read, isSender: msg.sender_username === username }); } else { const existing = conversationMap.get(otherUser); if (new Date(msg.created_at) > new Date(existing.lastMessageTime)) { existing.lastMessage = msg.content; existing.lastMessageTime = msg.created_at; existing.unread = msg.receiver_username === username && !msg.read; existing.isSender = msg.sender_username === username; } } }); res.json(Array.from(conversationMap.values()).sort((a, b) => new Date(b.lastMessageTime) - new Date(a.lastMessageTime))); } catch (error) { res.status(500).json({ error: error.message }); } });
+app.get('/api/private/conversations', async (req, res) => { try { const { username } = req.query; if (!username) return res.status(400).json({ error: "Username required" }); const { data: messages, error } = await supabaseAdmin.from('private_messages').select('*').or(`sender_username.eq.${username},receiver_username.eq.${username}`).order('created_at', { ascending: false }); if (error) return res.status(500).json({ error: error.message }); const conversationMap = new Map(); (messages || []).forEach(msg => { const otherUser = msg.sender_username === username ? msg.receiver_username : msg.sender_username; if (!conversationMap.has(otherUser)) { conversationMap.set(otherUser, { username: otherUser, lastMessage: msg.content, lastMessageTime: msg.created_at, unread: msg.receiver_username === username && !msg.read, isSender: msg.sender_username === username }); } else { const existing = conversationMap.get(otherUser); if (new Date(msg.created_at) > new Date(existing.lastMessageTime)) { existing.lastMessage = msg.content; existing.lastMessageTime = msg.created_at; existing.unread = msg.receiver_username === username && !msg.read; existing.isSender = msg.sender_username === username; } } }); res.json(Array.from(conversationMap.values()).sort((a, b) => new Date(b.lastMessageTime) - new Date(a.lastMessageTime))); } catch (error) { res.status(500).json({ error: error.message }); } });
 
-app.get('/api/private/messages/:username', async (req, res) => { try { const { username } = req.params; const { otherUser } = req.query; if (!username || !otherUser) return res.status(400).json({ error: "Username and otherUser required" }); const { data: messages, error } = await supabase.from('private_messages').select('*').or(`sender_username.eq.${username},receiver_username.eq.${username}`).or(`sender_username.eq.${otherUser},receiver_username.eq.${otherUser}`).order('created_at', { ascending: true }); if (error) return res.status(500).json({ error: error.message }); const filteredMessages = (messages || []).filter(msg => (msg.sender_username === username && msg.receiver_username === otherUser) || (msg.sender_username === otherUser && msg.receiver_username === username)); const unreadMessages = filteredMessages.filter(msg => msg.receiver_username === username && !msg.read); if (unreadMessages.length > 0) await supabase.from('private_messages').update({ read: true }).in('id', unreadMessages.map(msg => msg.id)); res.json(filteredMessages); } catch (error) { res.status(500).json({ error: error.message }); } });
+app.get('/api/private/messages/:username', async (req, res) => { try { const { username } = req.params; const { otherUser } = req.query; if (!username || !otherUser) return res.status(400).json({ error: "Username and otherUser required" }); const { data: messages, error } = await supabaseAdmin.from('private_messages').select('*').or(`sender_username.eq.${username},receiver_username.eq.${username}`).or(`sender_username.eq.${otherUser},receiver_username.eq.${otherUser}`).order('created_at', { ascending: true }); if (error) return res.status(500).json({ error: error.message }); const filteredMessages = (messages || []).filter(msg => (msg.sender_username === username && msg.receiver_username === otherUser) || (msg.sender_username === otherUser && msg.receiver_username === username)); const unreadMessages = filteredMessages.filter(msg => msg.receiver_username === username && !msg.read); if (unreadMessages.length > 0) await supabaseAdmin.from('private_messages').update({ read: true }).in('id', unreadMessages.map(msg => msg.id)); res.json(filteredMessages); } catch (error) { res.status(500).json({ error: error.message }); } });
 
-app.get('/api/private/unread', async (req, res) => { try { const { username } = req.query; if (!username) return res.status(400).json({ error: "Username required" }); const { count, error } = await supabase.from('private_messages').select('*', { count: 'exact', head: true }).eq('receiver_username', username).eq('read', false); if (error) return res.status(500).json({ error: error.message }); res.json({ unreadCount: count || 0 }); } catch (error) { res.status(500).json({ error: error.message }); } });
+app.get('/api/private/unread', async (req, res) => { try { const { username } = req.query; if (!username) return res.status(400).json({ error: "Username required" }); const { count, error } = await supabaseAdmin.from('private_messages').select('*', { count: 'exact', head: true }).eq('receiver_username', username).eq('read', false); if (error) return res.status(500).json({ error: error.message }); res.json({ unreadCount: count || 0 }); } catch (error) { res.status(500).json({ error: error.message }); } });
 
-app.put('/api/private/messages/read', async (req, res) => { try { const { sender_username, receiver_username } = req.body; if (!sender_username || !receiver_username) return res.status(400).json({ error: "Sender and receiver required" }); const { error } = await supabase.from('private_messages').update({ read: true }).eq('sender_username', sender_username).eq('receiver_username', receiver_username).eq('read', false); if (error) return res.status(500).json({ error: error.message }); res.json({ success: true }); } catch (error) { res.status(500).json({ error: error.message }); } });
+app.put('/api/private/messages/read', async (req, res) => { try { const { sender_username, receiver_username } = req.body; if (!sender_username || !receiver_username) return res.status(400).json({ error: "Sender and receiver required" }); const { error } = await supabaseAdmin.from('private_messages').update({ read: true }).eq('sender_username', sender_username).eq('receiver_username', receiver_username).eq('read', false); if (error) return res.status(500).json({ error: error.message }); res.json({ success: true }); } catch (error) { res.status(500).json({ error: error.message }); } });
 
 // POSTS
 app.get('/api/posts', async (req, res) => { try { const { username } = req.query; let query = supabase.from('posts').select('*').order('created_at', { ascending: false }); if (!username) query = query.eq('visibility', 'public'); const { data: posts, error: postsError } = await query; if (postsError) return res.status(500).json({ error: 'Failed to fetch posts' }); let filteredPosts = posts; if (username) filteredPosts = posts.filter(post => post.visibility === 'public' || post.author_username === username); const postsWithDetails = await Promise.all((filteredPosts || []).map(async (post) => { const { data: comments } = await supabase.from('post_comments').select('*').eq('post_id', post.id).order('created_at', { ascending: true }); let userLiked = false; if (username) { const { data: like } = await supabase.from('post_likes').select('id').eq('post_id', post.id).eq('username', username).single(); userLiked = !!like; } return { ...post, comments: comments || [], userLiked, author: post.author_username, timestamp: post.created_at, likes: post.likes_count || 0, media: post.media_url ? { url: post.media_url, type: post.media_type || 'image' } : null }; })); res.json(postsWithDetails); } catch (error) { res.status(500).json({ error: 'Failed to fetch posts' }); } });
