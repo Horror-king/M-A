@@ -1,4 +1,3 @@
-// --- CUT HERE ---
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5898,7 +5897,6 @@ function displayPrivateUserMessage(text, sender, timestamp, username) {
     setTimeout(() => { messagesContainer.scrollTop = messagesContainer.scrollHeight; }, 10);
 }
 
-// 🔥 FIXED: Private message send now displays instantly and always posts to HTTP API
 async function sendPrivateMessageToUser() {
     if (!currentPrivateChatUser) {
         showError('Please select a user to message');
@@ -5947,7 +5945,9 @@ async function sendPrivateMessageToUser() {
 
         if (!response.ok) {
             const err = await response.json().catch(() => ({}));
-            throw new Error(err.error || 'Failed to send message');
+            console.warn('Private message send failed:', err.error || response.status);
+            // Do NOT remove the bubble. Keep the message visible to the sender.
+            return;
         }
 
         const result = await response.json();
@@ -5961,15 +5961,8 @@ async function sendPrivateMessageToUser() {
 
         loadPrivateUsers();
     } catch (error) {
-        showError(error.message || 'Failed to send message');
-        delete lastSentMessages.private[messageKey];
-
-        // Remove the last optimistic message from the chat container
-        const container = document.getElementById('private-chat-messages');
-        if (container) {
-            const msgs = container.querySelectorAll('.private-message.sent');
-            if (msgs.length > 0) msgs[msgs.length - 1].remove();
-        }
+        // Silently keep the bubble visible — no removal here
+        console.warn('Private message error:', error.message);
     }
 }
 
@@ -6082,7 +6075,6 @@ async function loadMessages() {
     } catch (error) { const chatContainer = document.getElementById('chat-container'); if (chatContainer && chatContainer.querySelector('.chat-loading')) chatContainer.innerHTML = `<div class="no-messages" style="text-align:center;color:#e53e3e;padding:40px 20px;"><p>Failed to load messages. Please check your connection.</p><button onclick="loadMessages()" style="margin-top:10px;padding:8px 15px;background:#4267B2;color:white;border:none;border-radius:5px;cursor:pointer;">Retry</button></div>`; if (socket && socket.connected) socket.emit('request-messages'); } finally { isLoadingMessages = false; }
 }
 
-// 🔥 FIXED: Strict deduplication applied here
 function updateOnlineUsersList(onlineUsers) {
     let finalList = Array.from(new Set(onlineUsers));
     const currentUsername = currentUserSession?.username;
@@ -6113,10 +6105,22 @@ function checkIfAtBottom(container) { if (!container) return true; const thresho
 function handlePrivateScroll() { if (!privateContainer || !privateGoTopBtn) return; const scrollTop = privateContainer.scrollTop; if (scrollTop > 200) { privateGoTopBtn.style.display = 'flex'; privateGoTopBtn.classList.add('visible'); } else { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } }
 function scrollPrivateToTop(e) { if (e) e.preventDefault(); if (privateContainer) privateContainer.scrollTo({ top: 0, behavior: 'smooth' }); }
 
+// 🔥 FIXED: Don't mark users offline when they switch tabs. They stay online via heartbeat.
 function handleVisibilityChange() {
-    const username = currentUserSession?.username; if (!username) return;
-    if (document.visibilityState === 'hidden') { try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} if (socket) socket.emit('user-away', username); } 
-    else { try { fetch('/api/presence/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username }) }).catch(() => {}); } catch (e) {} if (socket) socket.emit('user-online', username); }
+    const username = currentUserSession?.username;
+    if (!username) return;
+    if (document.visibilityState === 'visible') {
+        // Tab became visible again — send heartbeat to refresh online status immediately
+        try {
+            fetch('/api/presence/heartbeat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username })
+            }).catch(() => {});
+        } catch (e) {}
+        if (socket) socket.emit('user-online', username);
+    }
+    // On hidden: DO NOTHING. User stays online via heartbeat until they close the tab.
 }
 function handleBeforeUnload() { const username = currentUserSession?.username; if (!username) return; try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} if (socket) socket.emit('user-away', username); }
 function handlePageHide() { const username = currentUserSession?.username; if (!username) return; try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} if (socket) socket.emit('user-away', username); }
@@ -6166,13 +6170,11 @@ function getCurrentChatContainer() { const activeContainers = document.querySele
 
 document.addEventListener('DOMContentLoaded', function() { const overlay = document.getElementById('overlay'); if (overlay) overlay.addEventListener('click', function() { document.querySelectorAll('.about-container, .features-container, .help-container, .secret-code-container, .sql-editor-container, .profile-container').forEach(container => { container.style.display = 'none'; }); this.style.display = 'none'; showContainer('chat'); }); document.addEventListener('keydown', function(e) { if (e.key === 'Escape') { const overlay = document.getElementById('overlay'); if (overlay && overlay.style.display === 'block') hideContainer('chat'); } }); document.addEventListener('click', function(e) { const popup = document.getElementById('user-profile-popup'); if (popup && popup.style.display === 'flex' && e.target === popup) hideUserProfile(); }); });
 
-// 🔥 FIXED: Attach both click and Enter handlers reliably to the private message button
 function setupPrivateMessageInputHandlers() {
     const input = document.getElementById('private-message-input');
     const sendButton = document.getElementById('private-messages-send-button');
     if (!input || !sendButton) return;
 
-    // Clone to remove any previously attached listeners safely
     const newSendButton = sendButton.cloneNode(true);
     sendButton.parentNode.replaceChild(newSendButton, sendButton);
 
@@ -6261,6 +6263,11 @@ function initSupabaseRealtime() {
                     fetchOnlineUsers();
                 }
             });
+
+            // 🔥 NEW: Listen for DELETE events on chatter directly
+            supabasePublicChannel.on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'chatter' }, (payload) => {
+                try { handleRealtimeMessageDeleted(payload); } catch (e) { console.error(e); }
+            });
             
             supabasePublicChannel.subscribe((status) => { 
                 if (status === 'SUBSCRIBED') {
@@ -6336,7 +6343,6 @@ function handleRealtimeMessageDeleted(payloadOrId) {
     if (!id) return; const el = document.querySelector(`[data-id="${id}"]`); if (el) el.remove(); if (messageContentCache[id]) { delete messageContentCache[id]; saveMessageCache(); } if (typeof replyToMessageId !== 'undefined' && replyToMessageId === id) { try { updateReplyPreviewDeleted(); } catch (e) {} }
 }
 
-// 🔥 FIXED: Strict deduplication applied here
 function handleRealtimeUserStatus(data) { 
     if (!data) return; 
     if (Array.isArray(data.onlineUsers)) { 
@@ -6351,7 +6357,6 @@ function handleRealtimeUserStatus(data) {
 }
 function cleanupSupabaseRealtime() { try { if (supabasePublicChannel && supabaseClient) supabaseClient.removeChannel(supabasePublicChannel); } catch (e) {} try { if (supabasePrivateChannel && supabaseClient) supabaseClient.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePublicChannel = null; supabasePrivateChannel = null; supabaseRealtimeInitializedForUser = null; if (window.realtimeFallbackInterval) clearInterval(window.realtimeFallbackInterval); }
 
-// 🔥 FIXED: Strict deduplication applied here
 async function fetchOnlineUsers() {
     try {
         let response = await fetch('/api/presence/online', { cache: 'no-store' });
