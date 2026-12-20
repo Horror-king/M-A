@@ -5357,11 +5357,11 @@ if (typeof io === 'undefined') {
     window.io = function() { return { on: function() {}, emit: function() {}, connected: false, disconnect: function() {} }; };
 }
 
-// ===== FIX 1: Inject CSS so message bubbles stay compact when last-seen is shown =====
+// ===== FIX: Inject CSS so bubbles stay compact and time/dot render cleanly =====
 (function injectFixStyles() {
-    if (document.getElementById('fix-styles-v2')) return;
+    if (document.getElementById('fix-styles-v3')) return;
     const style = document.createElement('style');
-    style.id = 'fix-styles-v2';
+    style.id = 'fix-styles-v3';
     style.textContent = `
         .message .message-body {
             display: flex !important;
@@ -5378,6 +5378,7 @@ if (typeof io === 'undefined') {
             text-overflow: ellipsis !important;
             white-space: nowrap !important;
         }
+        .message .username .message-time-text,
         .message .username .last-seen-text {
             font-size: 11px !important;
             color: #8a8d91 !important;
@@ -5386,9 +5387,12 @@ if (typeof io === 'undefined') {
             white-space: nowrap !important;
             overflow: hidden !important;
             text-overflow: ellipsis !important;
-            max-width: 110px !important;
+            max-width: 120px !important;
             display: inline-block !important;
             vertical-align: middle !important;
+        }
+        .message .username .user-status-indicator.offline {
+            display: none !important;
         }
         .message .content {
             width: fit-content !important;
@@ -5411,9 +5415,91 @@ if (typeof io === 'undefined') {
     (document.head || document.documentElement).appendChild(style);
 })();
 
-// 🔥 FIX 2 & 3: Shared constants and map for online users
+// ===== Shared Supabase & presence config =====
+const SUPABASE_URL = 'https://rqissetffrnkfzfgsngm.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJxaXNzZXRmZnJua2Z6ZmdzbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkxNzU2NzIsImV4cCI6MjA3NDc1MTY3Mn0.6tCuI4yhn3EXlua9na4kkgMqX6PL00GxjEuYQG2bTg';
+
 const ONLINE_THRESHOLD_MS = 60 * 1000;
 const knownUserLastSeen = {};
+
+let supabaseClient = null, supabasePublicChannel = null, supabasePrivateChannel = null, supabaseRealtimeInitializedForUser = null;
+
+function ensureSupabaseClient() {
+    if (supabaseClient) return supabaseClient;
+    if (typeof supabase === 'undefined' || !supabase || typeof supabase.createClient !== 'function') return null;
+    try {
+        supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+            auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+            realtime: { params: { eventsPerSecond: 20 } }
+        });
+    } catch (e) { console.warn('Supabase init failed:', e); }
+    return supabaseClient;
+}
+
+// 🔥 Publish presence immediately (works without sending any message)
+async function publishPresence() {
+    const username = currentUserSession?.username;
+    if (!username) return;
+    const now = new Date().toISOString();
+    knownUserLastSeen[username] = now;
+
+    try {
+        const client = ensureSupabaseClient();
+        if (client) {
+            await client.from('user_profiles').upsert(
+                { username, status: 'online', last_active: now },
+                { onConflict: 'username' }
+            );
+        }
+    } catch (e) { /* ignore direct DB errors */ }
+
+    try {
+        if (supabasePublicChannel) {
+            supabasePublicChannel.send({
+                type: 'broadcast',
+                event: 'presence_update',
+                payload: { username, status: 'online', last_active: now }
+            });
+        }
+    } catch (e) { /* channel may not be subscribed yet */ }
+
+    try {
+        fetch('/api/presence/heartbeat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username })
+        }).then(r => r.json()).then(data => {
+            if (data && data.success && Array.isArray(data.onlineUsers)) {
+                const ts = new Date().toISOString();
+                data.onlineUsers.forEach(u => { if (u) knownUserLastSeen[u] = ts; });
+            }
+        }).catch(() => {});
+    } catch (e) {}
+
+    updateOnlineUsersList(onlineUsers);
+}
+
+async function markOfflineNow() {
+    const username = currentUserSession?.username;
+    if (!username) return;
+    const old = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    delete knownUserLastSeen[username];
+    try {
+        const client = ensureSupabaseClient();
+        if (client) {
+            client.from('user_profiles').update({ status: 'offline', last_active: old }).eq('username', username).then(() => {});
+        }
+    } catch (e) {}
+    try {
+        if (supabasePublicChannel) {
+            supabasePublicChannel.send({
+                type: 'broadcast',
+                event: 'presence_update',
+                payload: { username, status: 'offline', last_active: old }
+            });
+        }
+    } catch (e) {}
+}
 
 function setupPasswordToggle() {
     const passwordInput = document.getElementById('auth-password');
@@ -5475,7 +5561,19 @@ function formatLastSeen(timestamp) {
     else { const month = lastSeen.toLocaleString('default', { month: 'short' }), day = lastSeen.getDate(), year = lastSeen.getFullYear(), currentYear = now.getFullYear(); return year === currentYear ? `${month} ${day}` : `${month} ${day}, ${year}`; }
 }
 
-// 🔥 FIXED: Compute online status from `last_seen` (60s threshold) and store in knownUserLastSeen for Online Users panel
+function formatMessageTime(timestamp) {
+    if (!timestamp) return '';
+    const date = new Date(timestamp);
+    if (isNaN(date.getTime())) return '';
+    const now = new Date(), diff = now - date;
+    if (diff < 60000) return 'Just now';
+    if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+    if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const yesterday = new Date(now); yesterday.setDate(yesterday.getDate() - 1);
+    if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+    return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
 async function fetchUserLastSeen(username) {
     if (!username) return { status: 'offline', last_seen: null };
     try {
@@ -5488,6 +5586,9 @@ async function fetchUserLastSeen(username) {
                 knownUserLastSeen[username] = lastSeen;
                 const ageMs = Date.now() - new Date(lastSeen).getTime();
                 status = ageMs < ONLINE_THRESHOLD_MS ? 'online' : 'offline';
+            } else if (knownUserLastSeen[username]) {
+                const ageMs = Date.now() - new Date(knownUserLastSeen[username]).getTime();
+                status = ageMs < ONLINE_THRESHOLD_MS ? 'online' : 'offline';
             }
             return { status, last_seen: lastSeen };
         }
@@ -5495,17 +5596,39 @@ async function fetchUserLastSeen(username) {
     } catch (error) { return { status: 'offline', last_seen: null }; }
 }
 
-async function updateUserStatusIndicator(username, status, lastSeen = null) {
-    let finalStatus = status, finalLastSeen = lastSeen;
-    if (!status || status === 'offline') { const userData = await fetchUserLastSeen(username); finalStatus = userData.status; finalLastSeen = userData.last_seen; }
-    const userMessages = document.querySelectorAll(`.message[data-username="${username}"]`);
-    userMessages.forEach(msg => {
-        const usernameDiv = msg.querySelector('.username'); if (!usernameDiv) return;
-        const existingIndicator = usernameDiv.querySelector('.user-status-indicator'), existingLastSeen = usernameDiv.querySelector('.last-seen-text');
-        if (existingIndicator) existingIndicator.remove(); if (existingLastSeen) existingLastSeen.remove();
-        if (finalStatus === 'online') { const statusIndicator = document.createElement('span'); statusIndicator.className = 'user-status-indicator online'; statusIndicator.title = 'Online'; usernameDiv.appendChild(statusIndicator); }
-        else { const statusIndicator = document.createElement('span'); statusIndicator.className = 'user-status-indicator offline'; statusIndicator.title = 'Offline'; usernameDiv.appendChild(statusIndicator); if (finalLastSeen) { const lastSeenText = document.createElement('span'); lastSeenText.className = 'last-seen-text'; lastSeenText.textContent = ` • last seen ${formatLastSeen(finalLastSeen)}`; usernameDiv.appendChild(lastSeenText); } }
+// 🔥 Update message username dots only (green dot if online; no offline dot; no last-seen text)
+function applyMessageStatusDot(username, isOnline) {
+    document.querySelectorAll(`.message[data-username="${username}"] .username`).forEach(usernameDiv => {
+        usernameDiv.querySelectorAll('.user-status-indicator').forEach(el => el.remove());
+        if (isOnline) {
+            const dot = document.createElement('span');
+            dot.className = 'user-status-indicator online';
+            dot.title = 'Online';
+            const timeEl = usernameDiv.querySelector('.message-time-text');
+            if (timeEl) usernameDiv.insertBefore(dot, timeEl);
+            else usernameDiv.appendChild(dot);
+        }
     });
+}
+
+async function updateUserStatusIndicator(username, status, lastSeen = null) {
+    if (!username) return;
+    let finalStatus = status, finalLastSeen = lastSeen;
+
+    if ((!finalStatus || finalStatus === 'offline')) {
+        const known = knownUserLastSeen[username];
+        if (known) {
+            const age = Date.now() - new Date(known).getTime();
+            if (age < ONLINE_THRESHOLD_MS) { finalStatus = 'online'; finalLastSeen = known; }
+        }
+    }
+    if (!finalStatus || finalStatus === 'offline') {
+        const userData = await fetchUserLastSeen(username);
+        finalStatus = userData.status;
+        finalLastSeen = userData.last_seen;
+    }
+
+    applyMessageStatusDot(username, finalStatus === 'online');
     updateUserDirectoryStatus(username, finalStatus, finalLastSeen);
 }
 
@@ -5523,22 +5646,24 @@ async function updateUserDirectoryStatus(username, status, lastSeen = null) {
 }
 
 async function updateAllMessagesFromUser(username, status, lastSeen) {
-    const userMessages = document.querySelectorAll(`.message[data-username="${username}"]`);
+    if (!username) return;
     let finalStatus = status, finalLastSeen = lastSeen;
-    if (!status || status === 'offline') { const userData = await fetchUserLastSeen(username); finalStatus = userData.status; finalLastSeen = userData.last_seen; }
-    userMessages.forEach(messageElement => {
-        const usernameDiv = messageElement.querySelector('.username'); if (!usernameDiv) return;
-        const existingIndicator = usernameDiv.querySelector('.user-status-indicator'), existingLastSeen = usernameDiv.querySelector('.last-seen-text');
-        if (existingIndicator) existingIndicator.remove(); if (existingLastSeen) existingLastSeen.remove();
-        if (finalStatus === 'online') { const statusIndicator = document.createElement('span'); statusIndicator.className = 'user-status-indicator online'; statusIndicator.title = 'Online'; usernameDiv.appendChild(statusIndicator); }
-        else { const statusIndicator = document.createElement('span'); statusIndicator.className = 'user-status-indicator offline'; statusIndicator.title = 'Offline'; usernameDiv.appendChild(statusIndicator); if (finalLastSeen) { const lastSeenText = document.createElement('span'); lastSeenText.className = 'last-seen-text'; lastSeenText.textContent = ` • last seen ${formatLastSeen(finalLastSeen)}`; usernameDiv.appendChild(lastSeenText); } }
-    });
+    if (!status || status === 'offline') {
+        const known = knownUserLastSeen[username];
+        if (known && (Date.now() - new Date(known).getTime()) < ONLINE_THRESHOLD_MS) {
+            finalStatus = 'online'; finalLastSeen = known;
+        } else {
+            const userData = await fetchUserLastSeen(username);
+            finalStatus = userData.status; finalLastSeen = userData.last_seen;
+        }
+    }
+    applyMessageStatusDot(username, finalStatus === 'online');
 }
 
-function createMessageElement(text, sender, repliedTo = null, username = '', messageId = null, status = 'offline', lastSeen = null, image_url = null, replyImageUrl = null) {
+function createMessageElement(text, sender, repliedTo = null, username = '', messageId = null, status = 'offline', lastSeen = null, image_url = null, replyImageUrl = null, messageTimestamp = null) {
     const messageDiv = document.createElement('div'); messageDiv.className = `message ${sender}`;
     if (messageId) messageDiv.dataset.id = messageId;
-    messageDiv.dataset.content = text; messageDiv.dataset.username = username; messageDiv.dataset.timestamp = Date.now();
+    messageDiv.dataset.content = text; messageDiv.dataset.username = username; messageDiv.dataset.timestamp = messageTimestamp || Date.now();
     if (sender === 'received') {
         const avatarDiv = document.createElement('div'); avatarDiv.className = 'avatar';
         const img = new Image(); img.src = getAvatarUrl(username); img.alt = "avatar"; img.loading = "lazy";
@@ -5548,8 +5673,16 @@ function createMessageElement(text, sender, repliedTo = null, username = '', mes
         const usernameDiv = document.createElement('div'); usernameDiv.className = 'username';
         usernameDiv.onclick = (e) => { e.stopPropagation(); showUserProfile(username); };
         usernameDiv.appendChild(document.createTextNode(username + ' '));
-        if (status === 'online') { const statusIndicator = document.createElement('span'); statusIndicator.className = 'user-status-indicator online'; statusIndicator.title = 'Online'; usernameDiv.appendChild(statusIndicator); }
-        else { const statusIndicator = document.createElement('span'); statusIndicator.className = 'user-status-indicator offline'; statusIndicator.title = 'Offline'; usernameDiv.appendChild(statusIndicator); if (lastSeen) { const lastSeenText = document.createElement('span'); lastSeenText.className = 'last-seen-text'; lastSeenText.textContent = ` • last seen ${formatLastSeen(lastSeen)}`; usernameDiv.appendChild(lastSeenText); } }
+        if (status === 'online') {
+            const statusIndicator = document.createElement('span');
+            statusIndicator.className = 'user-status-indicator online';
+            statusIndicator.title = 'Online';
+            usernameDiv.appendChild(statusIndicator);
+        }
+        const sentTimeText = document.createElement('span');
+        sentTimeText.className = 'message-time-text';
+        sentTimeText.textContent = ` • ${formatMessageTime(messageTimestamp || Date.now())}`;
+        usernameDiv.appendChild(sentTimeText);
         messageBody.appendChild(usernameDiv);
         const contentDiv = document.createElement('div'); contentDiv.className = 'content';
         if (repliedTo) {
@@ -5582,17 +5715,16 @@ function createMessageElement(text, sender, repliedTo = null, username = '', mes
     return messageDiv;
 }
 
-function displayMessage(text, sender, repliedTo = null, username = '', messageId = null, isNew = true, status = 'offline', lastSeen = null, image_url = null, replyImageUrl = null) {
+function displayMessage(text, sender, repliedTo = null, username = '', messageId = null, isNew = true, status = 'offline', lastSeen = null, image_url = null, replyImageUrl = null, messageTimestamp = null) {
     if (!elements.chatContainer) return;
     const existingMessage = document.querySelector(`[data-id="${messageId}"]`);
     if (existingMessage) { updateUserStatusIndicator(username, status, lastSeen); return; }
-    const messageDiv = createMessageElement(text, sender, repliedTo, username, messageId, status, lastSeen, image_url, replyImageUrl);
+    const messageDiv = createMessageElement(text, sender, repliedTo, username, messageId, status, lastSeen, image_url, replyImageUrl, messageTimestamp);
     addMessageTouchListeners(messageDiv); elements.chatContainer.appendChild(messageDiv);
     if (isNew && isAtBottom) requestAnimationFrame(() => { elements.chatContainer.scrollTop = elements.chatContainer.scrollHeight; });
-    updateScrollState(); if (username && status === 'offline') updateUserStatusIndicator(username, status, lastSeen);
+    updateScrollState(); if (username && sender === 'received') updateUserStatusIndicator(username, status, lastSeen);
 }
 
-// 🔥 FIXED: Compute status from last_seen and update knownUserLastSeen
 function renderMessages(messages, isFirstLoad = false) {
     if (!elements.chatContainer) return;
     if (isFirstLoad) elements.chatContainer.innerHTML = '';
@@ -5600,7 +5732,7 @@ function renderMessages(messages, isFirstLoad = false) {
     const fragment = document.createDocumentFragment(), usersToUpdate = new Set();
     for (const msg of sortedMessages) {
         const isOwn = msg.username?.trim().toLowerCase() === currentUserSession?.username?.trim().toLowerCase();
-        let lastSeen = msg.last_seen || null;
+        let lastSeen = msg.last_seen || knownUserLastSeen[msg.username] || null;
         if (lastSeen && msg.username) knownUserLastSeen[msg.username] = lastSeen;
         let status = 'offline';
         if (msg.username === 'AI' || msg.username === 'Bot') { status = 'online'; }
@@ -5609,7 +5741,7 @@ function renderMessages(messages, isFirstLoad = false) {
         if (msg.id) { messageContentCache[msg.id] = { content: msg.content, image_url: msg.image_url || null }; saveMessageCache(); }
         let replyImageUrl = null;
         if (msg.reply_to && pendingReplyImages[msg.id]) replyImageUrl = pendingReplyImages[msg.id]; else if (msg.reply_to && msg.reply_image_url) replyImageUrl = msg.reply_image_url;
-        const messageDiv = createMessageElement(msg.content, isOwn ? 'sent' : 'received', msg.reply_to, msg.username, msg.id, status, lastSeen, msg.image_url, replyImageUrl);
+        const messageDiv = createMessageElement(msg.content, isOwn ? 'sent' : 'received', msg.reply_to, msg.username, msg.id, status, lastSeen, msg.image_url, replyImageUrl, msg.created_at || Date.now());
         addMessageTouchListeners(messageDiv); fragment.appendChild(messageDiv);
     }
     if (isFirstLoad) { elements.chatContainer.appendChild(fragment); requestAnimationFrame(() => { elements.chatContainer.scrollTop = elements.chatContainer.scrollHeight; isAtBottom = true; }); } else elements.chatContainer.prepend(fragment);
@@ -5813,7 +5945,7 @@ function showPrivateAIAttachmentPreview(imageUrl) { const previewDiv = document.
 function clearPrivateAIAttachment() { privateAIAttachedImageUrl = null; const previewDiv = document.getElementById('private-ai-attachment-preview'); if (previewDiv) previewDiv.style.display = 'none'; updatePrivateSendButtonState(); }
 function addMessageTouchListeners(messageDiv) { if (messageDiv.dataset.hasTouchListeners === 'true') return; messageDiv.addEventListener('touchstart', handleTouchStart); messageDiv.addEventListener('touchend', handleTouchEnd); messageDiv.addEventListener('touchmove', handleTouchMove); messageDiv.addEventListener('contextmenu', (e) => { e.preventDefault(); showMessageContextMenu(e, messageDiv); }); messageDiv.dataset.hasTouchListeners = 'true'; }
 function addPrivateMessageTouchListeners(messageDiv) { if (messageDiv.dataset.hasTouchListeners === 'true') return; messageDiv.addEventListener('touchstart', handlePrivateMessageTouchStart); messageDiv.addEventListener('touchend', handlePrivateMessageTouchEnd); messageDiv.addEventListener('touchmove', handlePrivateMessageTouchMove); messageDiv.addEventListener('contextmenu', (e) => { e.preventDefault(); showPrivateMessageContextMenu(e, messageDiv); }); messageDiv.dataset.hasTouchListeners = 'true'; }
-function displayPrivateMessage(text, sender, repliedTo = null, username = 'Private AI', messageId = null) { const container = document.getElementById('private-ai-container'); if (!container) return; const messageDiv = createMessageElement(text, sender, repliedTo, username, messageId); addPrivateMessageTouchListeners(messageDiv); container.appendChild(messageDiv); requestAnimationFrame(() => { container.scrollTop = container.scrollHeight; }); }
+function displayPrivateMessage(text, sender, repliedTo = null, username = 'Private AI', messageId = null) { const container = document.getElementById('private-ai-container'); if (!container) return; const messageDiv = createMessageElement(text, sender, repliedTo, username, messageId, 'offline', null, null, null, new Date().toISOString()); addPrivateMessageTouchListeners(messageDiv); container.appendChild(messageDiv); requestAnimationFrame(() => { container.scrollTop = container.scrollHeight; }); }
 function addTouchListenersToExistingMessages() { document.querySelectorAll('#chat-container .message').forEach(message => addMessageTouchListeners(message)); document.querySelectorAll('#private-ai-container .message').forEach(message => addPrivateMessageTouchListeners(message)); }
 function forceScrollToBottom(containerId) { const container = document.getElementById(containerId); if (!container) return; requestAnimationFrame(() => { container.scrollTop = container.scrollHeight; }); }
 function scrollToBottomMain() { forceScrollToBottom('chat-container'); isAtBottom = true; newMessagesCount = 0; if (newMessagesCountEl) newMessagesCountEl.textContent = '0'; if (scrollToBottomBtn) { scrollToBottomBtn.classList.remove('visible'); setTimeout(() => { scrollToBottomBtn.style.display = 'none'; }, 300); } }
@@ -5881,7 +6013,7 @@ function clearChat() { const chatContainer = document.getElementById('chat-conta
 function exportChat() { const chatContainer = document.getElementById('chat-container'); if (!chatContainer) return; const messages = chatContainer.innerText, blob = new Blob([messages], { type: 'text/plain' }), url = window.URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'chat-export.txt'; a.click(); window.URL.revokeObjectURL(url); const dropdown = document.querySelector('.kebab-dropdown'); if (dropdown) dropdown.classList.remove('active'); }
 function exportChatPDF() { const chatContainer = document.getElementById('chat-container'); if (!chatContainer) return; const dropdown = document.querySelector('.kebab-dropdown'); if (!dropdown) return; const clone = chatContainer.cloneNode(true); const downloadingAlert = document.createElement('div'); downloadingAlert.id = 'downloading-alert'; downloadingAlert.textContent = 'Preparing download, please wait...'; downloadingAlert.style.cssText = 'position:fixed;top:20px;left:50%;transform:translateX(-50%);padding:10px 20px;background:#333;color:#fff;font-size:16px;border-radius:8px;z-index:9999;'; document.body.appendChild(downloadingAlert); const images = clone.querySelectorAll('img'), promises = []; images.forEach(img => { const promise = new Promise((resolve) => { const canvas = document.createElement('canvas'), context = canvas.getContext('2d'), originalImage = new Image(); originalImage.crossOrigin = 'anonymous'; originalImage.src = img.src; originalImage.onload = () => { try { canvas.width = originalImage.naturalWidth; canvas.height = originalImage.naturalHeight; context.drawImage(originalImage, 0, 0); img.src = canvas.toDataURL('image/png'); } catch (e) {} resolve(); }; originalImage.onerror = () => resolve(); }); promises.push(promise); }); Promise.all(promises).then(() => { const opt = { margin: 10, filename: 'chat-export.pdf', image: { type: 'jpeg', quality: 1 }, html2canvas: { scale: 2, useCORS: true, allowTaint: true, scrollX: 0, scrollY: 0, windowWidth: document.documentElement.scrollWidth, windowHeight: document.documentElement.scrollHeight }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', hotfixes: ['px_scaling'] }, pagebreak: { mode: ['avoid-all', 'css', 'legacy'], before: '.page-break' } }; clone.querySelectorAll('img').forEach(img => { img.style.maxWidth = '100%'; img.style.height = 'auto'; img.style.display = 'block'; }); html2pdf().set(opt).from(clone).save().then(() => downloadingAlert.remove()).catch(() => downloadingAlert.remove()); dropdown.classList.remove('active'); }); }
 function showSettings() { alert('Settings panel coming soon!'); const dropdown = document.querySelector('.kebab-dropdown'); if (dropdown) dropdown.classList.remove('active'); }
-function logout() { isAppInitialized = false; const username = currentUserSession?.username; if (username) { try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} } if (username && socket) { socket.emit('leave-user-room', username); socket.emit('user-offline', username); socket.disconnect(); } if (operaMessenger) operaMessenger.stopPolling(); try { cleanupSupabaseRealtime(); } catch (e) {} if (window.onlineUsersInterval) clearInterval(window.onlineUsersInterval); if (window.heartbeatInterval) clearInterval(window.heartbeatInterval); clearUserSession(); document.removeEventListener('visibilitychange', handleVisibilityChange); window.removeEventListener('beforeunload', handleBeforeUnload); window.removeEventListener('pagehide', handlePageHide); document.querySelectorAll('.main-chat-interface').forEach(container => { container.style.display = 'none'; }); const menu = document.querySelector('.menu'); if (menu) menu.style.display = 'none'; const dropdown = document.getElementById('dropdown'); if (dropdown) dropdown.style.display = 'none'; const kebabDropdown = document.querySelector('.kebab-dropdown'); if (kebabDropdown) kebabDropdown.classList.remove('active'); document.querySelectorAll('.chat-input').forEach(input => { input.style.display = 'none'; }); const newsContainer = document.querySelector('.news-container'); if (newsContainer) newsContainer.style.display = 'none'; const newsToggle = document.querySelector('.news-toggle'); if (newsToggle) newsToggle.style.display = 'none'; document.getElementById('auth-container').style.display = 'flex'; if (scrollToBottomBtn) { scrollToBottomBtn.style.display = 'none'; scrollToBottomBtn.classList.remove('visible'); } if (privateGoTopBtn) { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } isLogin = true; const authTitle = document.getElementById('auth-title'); if (authTitle) authTitle.textContent = 'Login'; const authButton = document.querySelector('.auth-box button'); if (authButton) authButton.textContent = 'Login'; const toggleText = document.getElementById('toggle-text'); if (toggleText) toggleText.textContent = "Don't have an account? "; const toggleLink = document.getElementById('toggle-link'); if (toggleLink) toggleLink.textContent = 'Sign Up'; const profileSection = document.querySelector('.profile-display-section'), divider = document.querySelector('.menu-divider'); if (profileSection) profileSection.remove(); if (divider) divider.remove(); const usernameInput = document.getElementById('auth-username'); if (usernameInput) { usernameInput.classList.remove('username-valid', 'username-invalid'); usernameInput.value = ''; } document.getElementById('auth-password').value = ''; const sqlEditorMenuItem = document.getElementById('sql-editor-menu-item'); if (sqlEditorMenuItem) sqlEditorMenuItem.style.display = 'none'; }
+function logout() { isAppInitialized = false; const username = currentUserSession?.username; if (username) { try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} markOfflineNow(); } if (username && socket) { socket.emit('leave-user-room', username); socket.emit('user-offline', username); socket.disconnect(); } if (operaMessenger) operaMessenger.stopPolling(); try { cleanupSupabaseRealtime(); } catch (e) {} if (window.onlineUsersInterval) clearInterval(window.onlineUsersInterval); if (window.heartbeatInterval) clearInterval(window.heartbeatInterval); clearUserSession(); document.removeEventListener('visibilitychange', handleVisibilityChange); window.removeEventListener('beforeunload', handleBeforeUnload); window.removeEventListener('pagehide', handlePageHide); document.querySelectorAll('.main-chat-interface').forEach(container => { container.style.display = 'none'; }); const menu = document.querySelector('.menu'); if (menu) menu.style.display = 'none'; const dropdown = document.getElementById('dropdown'); if (dropdown) dropdown.style.display = 'none'; const kebabDropdown = document.querySelector('.kebab-dropdown'); if (kebabDropdown) kebabDropdown.classList.remove('active'); document.querySelectorAll('.chat-input').forEach(input => { input.style.display = 'none'; }); const newsContainer = document.querySelector('.news-container'); if (newsContainer) newsContainer.style.display = 'none'; const newsToggle = document.querySelector('.news-toggle'); if (newsToggle) newsToggle.style.display = 'none'; document.getElementById('auth-container').style.display = 'flex'; if (scrollToBottomBtn) { scrollToBottomBtn.style.display = 'none'; scrollToBottomBtn.classList.remove('visible'); } if (privateGoTopBtn) { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } isLogin = true; const authTitle = document.getElementById('auth-title'); if (authTitle) authTitle.textContent = 'Login'; const authButton = document.querySelector('.auth-box button'); if (authButton) authButton.textContent = 'Login'; const toggleText = document.getElementById('toggle-text'); if (toggleText) toggleText.textContent = "Don't have an account? "; const toggleLink = document.getElementById('toggle-link'); if (toggleLink) toggleLink.textContent = 'Sign Up'; const profileSection = document.querySelector('.profile-display-section'), divider = document.querySelector('.menu-divider'); if (profileSection) profileSection.remove(); if (divider) divider.remove(); const usernameInput = document.getElementById('auth-username'); if (usernameInput) { usernameInput.classList.remove('username-valid', 'username-invalid'); usernameInput.value = ''; } document.getElementById('auth-password').value = ''; const sqlEditorMenuItem = document.getElementById('sql-editor-menu-item'); if (sqlEditorMenuItem) sqlEditorMenuItem.style.display = 'none'; }
 function showNotification(username, message) { if (!notificationPermissionGranted || !('Notification' in window)) return; const notification = new Notification(`${username} says:`, { body: message.length > 50 ? message.substring(0, 50) + '...' : message, icon: 'https://i.pravatar.cc/50?u=' + encodeURIComponent(username) }); notification.onclick = () => { window.focus(); }; }
 
 async function fetchChatResponse(userInput) { try { const PREFIX = '!'; if (userInput.startsWith(PREFIX)) return; await fetch('/api/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: userInput, source: 'main-chat' }) }); } catch (error) {} }
@@ -5908,7 +6040,7 @@ async function attachFile() {
             showInfo('Uploading image...'); const response = await fetch('/upload', { method: 'POST', body: formData }); if (!response.ok) throw new Error('Upload failed'); const data = await response.json(); const imageUrl = data.imageUrl;
             const username = currentUserSession?.username; if (!username) return showError('You must be logged in'); const payload = { content: '', username, image_url: imageUrl, reply_to: null }, token = localStorage.getItem('auth_token');
             const msgRes = await fetch('/api/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' }, body: JSON.stringify(payload) }); if (!msgRes.ok) throw new Error('Failed to send image message'); const savedMsg = await msgRes.json();
-            displayMessage(savedMsg.content, 'sent', null, savedMsg.username, savedMsg.id, true, null, null, savedMsg.image_url); fileInput.value = '';
+            displayMessage(savedMsg.content, 'sent', null, savedMsg.username, savedMsg.id, true, null, null, savedMsg.image_url, null, savedMsg.created_at || new Date().toISOString()); fileInput.value = '';
         } catch (err) { showError('Image upload failed: ' + err.message); }
     };
 }
@@ -6121,19 +6253,19 @@ async function loadMessages() {
     } catch (error) { const chatContainer = document.getElementById('chat-container'); if (chatContainer && chatContainer.querySelector('.chat-loading')) chatContainer.innerHTML = `<div class="no-messages" style="text-align:center;color:#e53e3e;padding:40px 20px;"><p>Failed to load messages. Please check your connection.</p><button onclick="loadMessages()" style="margin-top:10px;padding:8px 15px;background:#4267B2;color:white;border:none;border-radius:5px;cursor:pointer;">Retry</button></div>`; if (socket && socket.connected) socket.emit('request-messages'); } finally { isLoadingMessages = false; }
 }
 
-// 🔥 FIXED: Merge fresh knownUserLastSeen users so ALL online users appear in panel
+// 🔥 Merge fresh knownUserLastSeen users so ALL active users appear in Online Users panel
 function updateOnlineUsersList(onlineUsersFromBackend) {
     const now = Date.now();
     let finalList = Array.from(new Set(onlineUsersFromBackend || []));
 
-    // Add current user
     const currentUsername = currentUserSession?.username;
     if (currentUsername) {
-        knownUserLastSeen[currentUsername] = new Date(now).toISOString();
+        if (!knownUserLastSeen[currentUsername] || (now - new Date(knownUserLastSeen[currentUsername]).getTime()) > ONLINE_THRESHOLD_MS) {
+            knownUserLastSeen[currentUsername] = new Date(now).toISOString();
+        }
         if (!finalList.includes(currentUsername)) finalList.push(currentUsername);
     }
 
-    // Add anyone whose last_seen is fresh (from messages/heartbeats/last-seen endpoint)
     Object.entries(knownUserLastSeen).forEach(([uname, ts]) => {
         if (!ts) return;
         const ageMs = now - new Date(ts).getTime();
@@ -6142,19 +6274,24 @@ function updateOnlineUsersList(onlineUsersFromBackend) {
         }
     });
 
-    // Prune stale users (except permanent bots, current user, or backend-confirmed if no timestamp)
     finalList = finalList.filter(u => {
         if (u === 'AI' || u === 'Bot') return true;
         if (currentUsername && u === currentUsername) return true;
         const ls = knownUserLastSeen[u];
-        if (ls) return (now - new Date(ls).getTime()) < ONLINE_THRESHOLD_MS;
-        return true;
+        if (!ls) return true;
+        return (now - new Date(ls).getTime()) < ONLINE_THRESHOLD_MS;
     });
 
     finalList = Array.from(new Set(finalList));
     onlineUsers = finalList;
     updateSingleOnlineList('online-users-list', 'online-count', finalList);
     updateSingleOnlineList('private-online-users-list', 'private-online-count', finalList);
+
+    document.querySelectorAll('#chat-container .message[data-username]').forEach(msgEl => {
+        const uname = msgEl.dataset.username;
+        if (!uname || (currentUsername && uname === currentUsername)) return;
+        applyMessageStatusDot(uname, finalList.includes(uname));
+    });
 }
 
 async function updateSingleOnlineList(listElementId, countElementId, onlineUsers) {
@@ -6183,16 +6320,13 @@ function handleVisibilityChange() {
     const username = currentUserSession?.username;
     if (!username) return;
     if (document.visibilityState === 'visible') {
-        try { fetch('/api/presence/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username }) }).catch(() => {}); } catch (e) {}
+        publishPresence();
         if (socket) socket.emit('user-online', username);
-        knownUserLastSeen[username] = new Date().toISOString();
-        updateOnlineUsersList(onlineUsers);
+        fetchOnlineUsers();
     }
 }
-function handleBeforeUnload() { const username = currentUserSession?.username; if (!username) return; try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} if (socket) socket.emit('user-away', username); }
-function handlePageHide() { const username = currentUserSession?.username; if (!username) return; try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} if (socket) socket.emit('user-away', username); }
-
-function formatMessageTime(timestamp) { const date = new Date(timestamp), now = new Date(), diff = now - date; if (diff < 60000) return 'Just now'; if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`; if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); const yesterday = new Date(now); yesterday.setDate(yesterday.getDate() - 1); if (date.toDateString() === yesterday.toDateString()) return 'Yesterday'; return date.toLocaleDateString([], { month: 'short', day: 'numeric' }); }
+function handleBeforeUnload() { const username = currentUserSession?.username; if (!username) return; try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} markOfflineNow(); if (socket) socket.emit('user-away', username); }
+function handlePageHide() { const username = currentUserSession?.username; if (!username) return; try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} markOfflineNow(); if (socket) socket.emit('user-away', username); }
 
 function initializeSQLEditor() { const runSqlBtn = document.getElementById('run-sql'), saveSqlBtn = document.getElementById('save-sql'), clearSqlBtn = document.getElementById('clear-sql'); if (runSqlBtn) runSqlBtn.addEventListener('click', executeSQL); if (saveSqlBtn) saveSqlBtn.addEventListener('click', saveSQLQuery); if (clearSqlBtn) clearSqlBtn.addEventListener('click', clearSQLEditor); loadSavedQueries(); }
 function executeSQL() { const sqlTextarea = document.getElementById('sql-textarea'); if (!sqlTextarea) return; const query = sqlTextarea.value.trim(); if (!query) return showSQLResult('Please enter a SQL query', 'error'); const result = simulateSQLExecution(query); displaySQLResult(result); }
@@ -6276,23 +6410,31 @@ const currentUser = currentUserSession?.username;
 if (currentUser) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); }
 document.addEventListener('click', function (e) { if (e.target.tagName === 'IMG' && e.target.closest('.message')) openZoom(e.target.src); });
 
-const SUPABASE_URL = 'https://rqissetffrnkfzfgsngm.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJxaXNzZXRmZnJua2Z6ZmdzbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkxNzU2NzIsImV4cCI6MjA3NDc1MTY3Mn0.6tCuI4yhn3EXlua9na4kkgMqX6PL00GxjEuY0QG2bTg';
-
-let supabaseClient = null, supabasePublicChannel = null, supabasePrivateChannel = null, supabaseRealtimeInitializedForUser = null;
-
 function initSupabaseRealtime() {
     const username = currentUserSession && currentUserSession.username; if (!username) return;
-    if (typeof supabase === 'undefined' || !supabase || typeof supabase.createClient !== 'function') { console.warn("Supabase SDK not loaded. Real-time features may be limited."); return; }
+    const client = ensureSupabaseClient();
+    if (!client) { console.warn("Supabase SDK not loaded. Real-time features may be limited."); return; }
     if (supabaseRealtimeInitializedForUser === username && supabasePublicChannel && supabasePrivateChannel) return;
     if (supabaseRealtimeInitializedForUser && supabaseRealtimeInitializedForUser !== username) cleanupSupabaseRealtime();
     try {
-        if (!supabaseClient) { supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }, realtime: { params: { eventsPerSecond: 20 } } }); }
         if (!supabasePublicChannel) {
-            supabasePublicChannel = supabaseClient.channel('chat:global');
+            supabasePublicChannel = client.channel('chat:global');
             supabasePublicChannel.on('broadcast', { event: 'new_message' }, (env) => { try { handleRealtimeNewMessage(env && env.payload ? env.payload : env); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'message_deleted' }, (env) => { try { handleRealtimeMessageDeleted(env && env.payload ? env.payload : env); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'user_status_change' }, (env) => { try { handleRealtimeUserStatus(env && env.payload ? env.payload : env); } catch (e) {} });
+            supabasePublicChannel.on('broadcast', { event: 'presence_update' }, (env) => {
+                try {
+                    const p = env && env.payload ? env.payload : env;
+                    if (p && p.username) {
+                        if (p.last_active) knownUserLastSeen[p.username] = p.last_active;
+                        else if (p.status === 'online') knownUserLastSeen[p.username] = new Date().toISOString();
+                        const age = p.last_active ? (Date.now() - new Date(p.last_active).getTime()) : 0;
+                        const st = (p.status === 'online' && age < ONLINE_THRESHOLD_MS) ? 'online' : 'offline';
+                        updateUserStatusIndicator(p.username, st, p.last_active || null);
+                        updateOnlineUsersList(onlineUsers);
+                    }
+                } catch (e) {}
+            });
             supabasePublicChannel.on('broadcast', { event: 'clear_all_messages' }, () => { try { const c = document.getElementById('chat-container'); if (c) c.innerHTML = ''; messageContentCache = {}; saveMessageCache(); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'post_deleted' }, (env) => { try { const p = env && env.payload ? env.payload : env; const postId = (p && p.id) ? p.id : p; posts = posts.filter(x => x.id !== postId); const el = document.querySelector(`[data-post-id="${postId}"]`); if (el) el.remove(); } catch (e) {} });
             supabasePublicChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'user_profiles' }, (payload) => {
@@ -6306,10 +6448,15 @@ function initSupabaseRealtime() {
                 }
             });
             supabasePublicChannel.on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'chatter' }, (payload) => { try { handleRealtimeMessageDeleted(payload); } catch (e) {} });
-            supabasePublicChannel.subscribe((status) => { if (status === 'SUBSCRIBED') { fetchOnlineUsers(); } });
+            supabasePublicChannel.subscribe((status) => {
+                if (status === 'SUBSCRIBED') {
+                    publishPresence();
+                    fetchOnlineUsers();
+                }
+            });
         }
-        if (supabasePrivateChannel) { try { supabaseClient.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePrivateChannel = null; }
-        supabasePrivateChannel = supabaseClient.channel(`private:${username}`);
+        if (supabasePrivateChannel) { try { client.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePrivateChannel = null; }
+        supabasePrivateChannel = client.channel(`private:${username}`);
         supabasePrivateChannel.on('broadcast', { event: 'new_private_message' }, (env) => { try { const msg = env && env.payload ? env.payload : env; if (typeof handleNewPrivateMessage === 'function') handleNewPrivateMessage(msg); } catch (e) {} });
         supabasePrivateChannel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'private_messages' }, (payload) => {
             if (payload.new && (payload.new.receiver_username === username || payload.new.sender_username === username)) { try { handleNewPrivateMessage(payload.new); } catch (e) {} }
@@ -6325,7 +6472,6 @@ function initSupabaseRealtime() {
     } catch (e) { console.error('❌ Failed to init Supabase Realtime:', e); }
 }
 
-// 🔥 FIXED: Mark sender as active when new message arrives so green dot + online panel update immediately
 function handleRealtimeNewMessage(payloadOrMessage) {
     let message = payloadOrMessage;
     if (payloadOrMessage && payloadOrMessage.new) { message = payloadOrMessage.new; }
@@ -6345,7 +6491,7 @@ function handleRealtimeNewMessage(payloadOrMessage) {
     if (message.username === 'AI' || message.username === 'Bot') { freshStatus = 'online'; }
     else if (freshLastSeen) { const ageMs = Date.now() - new Date(freshLastSeen).getTime(); freshStatus = ageMs < ONLINE_THRESHOLD_MS ? 'online' : 'offline'; }
 
-    displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to || null, message.username, message.id, true, freshStatus, freshLastSeen, message.image_url || null, replyImageUrl);
+    displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to || null, message.username, message.id, true, freshStatus, freshLastSeen, message.image_url || null, replyImageUrl, message.created_at || new Date().toISOString());
     if (message.username) updateUserStatusIndicator(message.username, freshStatus, freshLastSeen);
     updateOnlineUsersList(onlineUsers);
     if (document.visibilityState !== 'visible' && !isOwnMessage) { try { showNotification(message.username, message.content); } catch (e) {} }
@@ -6367,6 +6513,7 @@ function handleRealtimeUserStatus(data) {
     }
     if (data.username && data.status) {
         if (data.status === 'online') knownUserLastSeen[data.username] = data.lastSeen || new Date().toISOString();
+        else if (data.status === 'offline') delete knownUserLastSeen[data.username];
         try { updateAllMessagesFromUser(data.username, data.status, data.lastSeen); } catch (e) {}
         try { updateUserStatusIndicator(data.username, data.status, data.lastSeen); } catch (e) {}
         updateOnlineUsersList(onlineUsers);
@@ -6374,8 +6521,25 @@ function handleRealtimeUserStatus(data) {
 }
 function cleanupSupabaseRealtime() { try { if (supabasePublicChannel && supabaseClient) supabaseClient.removeChannel(supabasePublicChannel); } catch (e) {} try { if (supabasePrivateChannel && supabaseClient) supabaseClient.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePublicChannel = null; supabasePrivateChannel = null; supabaseRealtimeInitializedForUser = null; if (window.realtimeFallbackInterval) clearInterval(window.realtimeFallbackInterval); }
 
-// 🔥 FIXED: Mark backend-returned users as fresh in knownUserLastSeen so panel never loses them
+// 🔥 Query Supabase directly for active user_profiles so presence works even if backend endpoint is stale
 async function fetchOnlineUsers() {
+    const nowIso = new Date().toISOString();
+    const client = ensureSupabaseClient();
+    try {
+        if (client) {
+            const threshold = new Date(Date.now() - ONLINE_THRESHOLD_MS).toISOString();
+            const { data, error } = await client
+                .from('user_profiles')
+                .select('username, last_active')
+                .gte('last_active', threshold);
+            if (!error && Array.isArray(data)) {
+                data.forEach(p => {
+                    if (p.username && p.last_active) knownUserLastSeen[p.username] = p.last_active;
+                });
+            }
+        }
+    } catch (e) { console.warn('Direct online query failed:', e.message); }
+
     try {
         let response = await fetch('/api/presence/online', { cache: 'no-store' });
         if (!response.ok) response = await fetch('/online-users', { cache: 'no-store' });
@@ -6383,12 +6547,15 @@ async function fetchOnlineUsers() {
             const data = await response.json();
             const users = Array.isArray(data) ? data : (data && Array.isArray(data.onlineUsers) ? data.onlineUsers : null);
             if (Array.isArray(users)) {
-                const now = new Date().toISOString();
-                users.forEach(u => { knownUserLastSeen[u] = now; });
-                updateOnlineUsersList(users);
+                users.forEach(u => {
+                    if (typeof u === 'string') knownUserLastSeen[u] = nowIso;
+                    else if (u && u.username) knownUserLastSeen[u.username] = u.last_active || nowIso;
+                });
             }
         }
     } catch (error) { console.warn('⚠️ Failed to fetch online users:', error.message); }
+
+    updateOnlineUsersList(onlineUsers);
 }
 
 let isAppInitialized = false;
@@ -6416,18 +6583,19 @@ function initializeMainApp() {
     try { initSocket(); } catch (e) {}
     try { setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); } catch (e) {}
     
-    setTimeout(() => { try { initSupabaseRealtime(); } catch (e) {} }, 500);
+    setTimeout(() => { try { initSupabaseRealtime(); } catch (e) {} }, 300);
+
+    // 🔥 Immediately publish presence so user appears online without sending any message
+    publishPresence();
+    setTimeout(fetchOnlineUsers, 200);
     
     const myUsername = currentUserSession?.username;
     if (myUsername) {
         knownUserLastSeen[myUsername] = new Date().toISOString();
-        try { fetch('/api/presence/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: myUsername }) }).then(res => res.json()).then(data => { if (data.success && data.onlineUsers) { const now = new Date().toISOString(); data.onlineUsers.forEach(u => knownUserLastSeen[u] = now); updateOnlineUsersList(data.onlineUsers); } }).catch(() => {}); } catch (e) {}
+        updateOnlineUsersList(onlineUsers);
     }
     
-    setTimeout(fetchOnlineUsers, 300);
     if (window.onlineUsersInterval) clearInterval(window.onlineUsersInterval);
-
-    // 🔥 FIXED: Refresh dots AND panel every 15s; await last-seen updates then re-render online panel
     window.onlineUsersInterval = setInterval(async () => {
         fetchOnlineUsers();
         const messageUsernames = new Set();
@@ -6436,17 +6604,11 @@ function initializeMainApp() {
         });
         await Promise.all(Array.from(messageUsernames).slice(0, 20).map(u => updateUserStatusIndicator(u)));
         updateOnlineUsersList(onlineUsers);
-    }, 15000);
+    }, 10000);
     
     if (window.heartbeatInterval) clearInterval(window.heartbeatInterval);
     window.heartbeatInterval = setInterval(() => {
-        const uname = currentUserSession?.username;
-        if (!uname) return;
-        knownUserLastSeen[uname] = new Date().toISOString();
-        fetch('/api/presence/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: uname }) })
-        .then(res => res.json())
-        .then(data => { if (data.success && data.onlineUsers) { const now = new Date().toISOString(); data.onlineUsers.forEach(u => knownUserLastSeen[u] = now); updateOnlineUsersList(data.onlineUsers); } })
-        .catch(() => {});
+        publishPresence();
     }, 15000);
     
     try { document.addEventListener('visibilitychange', handleVisibilityChange); } catch (e) {}
@@ -6551,10 +6713,10 @@ async function sendMessage() {
         let payload = imageUrlRegex.test(content) ? { content: '', username, image_url: content, reply_to: replyToMessageId || null } : { content, username, image_url: '', reply_to: replyToMessageId || null };
         let savedMessage;
         knownUserLastSeen[username] = new Date().toISOString();
-        if (operaMessenger.isOperaMini) { const result = await operaMessenger.sendMessage(payload.content, username); if (result.error) throw new Error(result.error); savedMessage = { content: payload.content, username, reply_to: replyToMessageId || null, id: result.id || Date.now().toString(), image_url: payload.image_url }; }
+        if (operaMessenger.isOperaMini) { const result = await operaMessenger.sendMessage(payload.content, username); if (result.error) throw new Error(result.error); savedMessage = { content: payload.content, username, reply_to: replyToMessageId || null, id: result.id || Date.now().toString(), image_url: payload.image_url, created_at: new Date().toISOString() }; }
         else { const token = localStorage.getItem('auth_token'); const response = await fetch('/api/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' }, body: JSON.stringify(payload) }); if (!response.ok) { const errorData = await response.json().catch(() => ({})); throw new Error(errorData.error || 'Failed to send message'); } savedMessage = await response.json(); }
         if (replyToImageUrl) { pendingReplyImages[savedMessage.id] = replyToImageUrl; setTimeout(() => { delete pendingReplyImages[savedMessage.id]; }, 60000); }
-        displayMessage(savedMessage.content, 'sent', savedMessage.reply_to, savedMessage.username, savedMessage.id, true, null, null, savedMessage.image_url, replyToImageUrl);
+        displayMessage(savedMessage.content, 'sent', savedMessage.reply_to, savedMessage.username, savedMessage.id, true, null, null, savedMessage.image_url, replyToImageUrl, savedMessage.created_at || new Date().toISOString());
         updateOnlineUsersList(onlineUsers);
         elements.messageInput.value = ''; autoResize(elements.messageInput); clearReply();
         if (!content.startsWith('!') && !imageUrlRegex.test(content)) fetchChatResponse(content);
@@ -6566,15 +6728,15 @@ async function deleteMessageContext(messageId, username) { try { let success; if
 async function blockUser(usernameToBlock) { if (!confirm(`Are you sure you want to block @${usernameToBlock}? This action cannot be undone.`)) return; const currentUsername = currentUserSession?.username; if (currentUsername !== 'Admin0') return showError('Only Admin0 can block users.'); try { const token = localStorage.getItem('auth_token'); const response = await fetch(`/api/admin/block/${encodeURIComponent(usernameToBlock)}`, { method: 'POST', headers: { 'Authorization': token ? `Bearer ${token}` : '', 'Content-Type': 'application/json' } }); if (!response.ok) { const errorData = await response.json().catch(() => ({})); throw new Error(errorData.error || 'Block failed'); } showSuccess(`User @${usernameToBlock} has been blocked permanently.`); } catch (error) { showError(error.message); } }
 
 function initSocket() {
-    if (operaMessenger.isOperaMini) { operaMessenger.startPolling((message) => { const isOwnMessage = message.username === currentUserSession?.username; const isAIResponse = message.username === 'AI' || message.username === 'Bot'; if (!isOwnMessage || isAIResponse) { let replyImageUrl = null; if (message.id && pendingReplyImages[message.id]) replyImageUrl = pendingReplyImages[message.id]; if (message.id) { messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache(); } displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to, message.username, message.id, true, null, null, message.image_url, replyImageUrl); if (document.visibilityState !== 'visible' && !isOwnMessage) showNotification(message.username, message.content); } }, (messageId) => { const messageElement = document.querySelector(`[data-id="${messageId}"]`); if (messageElement) { messageElement.remove(); showSuccess('Message deleted (by another user)'); } delete messageContentCache[messageId]; saveMessageCache(); if (replyToMessageId && replyToMessageId === messageId) updateReplyPreviewDeleted(); }); setTimeout(() => loadMessages(), 1000); return; }
-    try { socket = io({ transports: ['polling', 'websocket'], upgrade: false, forceNew: true, reconnection: true, reconnectionAttempts: 10, reconnectionDelay: 1000, reconnectionDelayMax: 5000, timeout: 20000 }); socket.on('connect', () => { const username = currentUserSession?.username; if (username) { socket.emit('user-online', username); socket.emit('join-user-room', username); } setTimeout(addTouchListenersToExistingMessages, 1000); socket.on('game-update', handleGameUpdate); }); socket.on('new-message', (message) => { const isOwnMessage = message.username === currentUserSession?.username; const isAIResponse = message.username === 'AI' || message.username === 'Bot'; if (isOwnMessage) { const userMessages = document.querySelectorAll(`.message[data-username="${message.username}"]:not([data-id]), .message.sent:not([data-id])`); userMessages.forEach(msg => { if (msg.dataset.content === message.content && !msg.dataset.id) { msg.dataset.id = message.id; msg.setAttribute('data-id', message.id); } }); } if (message.id) { messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache(); } const existingMessage = document.querySelector(`[data-id="${message.id}"]`); if (!existingMessage && (!isOwnMessage || isAIResponse)) { let replyImageUrl = null; if (message.id && pendingReplyImages[message.id]) replyImageUrl = pendingReplyImages[message.id]; displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to, message.username, message.id, true, null, null, message.image_url, replyImageUrl); if (document.visibilityState !== 'visible' && !isOwnMessage) showNotification(message.username, message.content); } }); socket.on('chat-messages', (messages) => renderMessages(messages, true)); socket.on('message-deleted', (messageId) => { const messageElement = document.querySelector(`[data-id="${messageId}"]`); if (messageElement) { messageElement.remove(); showSuccess('Message deleted (by another user)'); } delete messageContentCache[messageId]; saveMessageCache(); if (replyToMessageId && replyToMessageId === messageId) updateReplyPreviewDeleted(); }); socket.on('clear-all-messages', () => { const chatContainer = document.getElementById('chat-container'); if (chatContainer) { chatContainer.innerHTML = ''; showInfo('All public messages have been cleared by Admin0.'); } messageContentCache = {}; saveMessageCache(); }); socket.on('user-status-change', (data) => { onlineUsers = data.onlineUsers || []; updateOnlineUsersList(onlineUsers); if (data.username && data.status) updateAllMessagesFromUser(data.username, data.status, data.lastSeen); updateUserStatusIndicator(data.username, data.status, data.lastSeen); }); socket.on('user-typing-start', (data) => showTypingIndicator(data.username)); socket.on('user-typing-stop', (data) => hideTypingIndicator(data.username)); socket.on('post-deleted', (postId) => { posts = posts.filter(p => p.id !== postId); const postElement = document.querySelector(`[data-post-id="${postId}"]`); if (postElement) postElement.remove(); }); socket.on('post-visibility-changed', (updatedPost) => { const index = posts.findIndex(p => p.id === updatedPost.id); if (index !== -1) posts[index] = updatedPost; renderPosts(); }); socket.on('disconnect', (reason) => {}); socket.on('connect_error', (error) => {}); const heartbeatInterval = setInterval(() => { const username = currentUserSession?.username; if (username && socket.connected) socket.emit('user-online', username); }, 120000); window.addEventListener('beforeunload', () => { clearInterval(heartbeatInterval); if (window.socketFallback) clearInterval(window.socketFallback); if (operaMessenger) operaMessenger.stopPolling(); if (usersRefreshInterval) clearInterval(usersRefreshInterval); saveMessageCache(); if (gameRoomCode && socket) socket.emit('leave-game-room', gameRoomCode); }); } catch (e) {}
+    if (operaMessenger.isOperaMini) { operaMessenger.startPolling((message) => { const isOwnMessage = message.username === currentUserSession?.username; const isAIResponse = message.username === 'AI' || message.username === 'Bot'; if (!isOwnMessage || isAIResponse) { let replyImageUrl = null; if (message.id && pendingReplyImages[message.id]) replyImageUrl = pendingReplyImages[message.id]; if (message.id) { messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache(); } displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to, message.username, message.id, true, null, null, message.image_url, replyImageUrl, message.created_at || new Date().toISOString()); if (document.visibilityState !== 'visible' && !isOwnMessage) showNotification(message.username, message.content); } }, (messageId) => { const messageElement = document.querySelector(`[data-id="${messageId}"]`); if (messageElement) { messageElement.remove(); showSuccess('Message deleted (by another user)'); } delete messageContentCache[messageId]; saveMessageCache(); if (replyToMessageId && replyToMessageId === messageId) updateReplyPreviewDeleted(); }); setTimeout(() => loadMessages(), 1000); return; }
+    try { socket = io({ transports: ['polling', 'websocket'], upgrade: false, forceNew: true, reconnection: true, reconnectionAttempts: 10, reconnectionDelay: 1000, reconnectionDelayMax: 5000, timeout: 20000 }); socket.on('connect', () => { const username = currentUserSession?.username; if (username) { socket.emit('user-online', username); socket.emit('join-user-room', username); } setTimeout(addTouchListenersToExistingMessages, 1000); socket.on('game-update', handleGameUpdate); }); socket.on('new-message', (message) => { const isOwnMessage = message.username === currentUserSession?.username; const isAIResponse = message.username === 'AI' || message.username === 'Bot'; if (isOwnMessage) { const userMessages = document.querySelectorAll(`.message[data-username="${message.username}"]:not([data-id]), .message.sent:not([data-id])`); userMessages.forEach(msg => { if (msg.dataset.content === message.content && !msg.dataset.id) { msg.dataset.id = message.id; msg.setAttribute('data-id', message.id); } }); } if (message.id) { messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache(); } const existingMessage = document.querySelector(`[data-id="${message.id}"]`); if (!existingMessage && (!isOwnMessage || isAIResponse)) { let replyImageUrl = null; if (message.id && pendingReplyImages[message.id]) replyImageUrl = pendingReplyImages[message.id]; displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to, message.username, message.id, true, null, null, message.image_url, replyImageUrl, message.created_at || new Date().toISOString()); if (document.visibilityState !== 'visible' && !isOwnMessage) showNotification(message.username, message.content); } }); socket.on('chat-messages', (messages) => renderMessages(messages, true)); socket.on('message-deleted', (messageId) => { const messageElement = document.querySelector(`[data-id="${messageId}"]`); if (messageElement) { messageElement.remove(); showSuccess('Message deleted (by another user)'); } delete messageContentCache[messageId]; saveMessageCache(); if (replyToMessageId && replyToMessageId === messageId) updateReplyPreviewDeleted(); }); socket.on('clear-all-messages', () => { const chatContainer = document.getElementById('chat-container'); if (chatContainer) { chatContainer.innerHTML = ''; showInfo('All public messages have been cleared by Admin0.'); } messageContentCache = {}; saveMessageCache(); }); socket.on('user-status-change', (data) => { onlineUsers = data.onlineUsers || []; updateOnlineUsersList(onlineUsers); if (data.username && data.status) updateAllMessagesFromUser(data.username, data.status, data.lastSeen); updateUserStatusIndicator(data.username, data.status, data.lastSeen); }); socket.on('user-typing-start', (data) => showTypingIndicator(data.username)); socket.on('user-typing-stop', (data) => hideTypingIndicator(data.username)); socket.on('post-deleted', (postId) => { posts = posts.filter(p => p.id !== postId); const postElement = document.querySelector(`[data-post-id="${postId}"]`); if (postElement) postElement.remove(); }); socket.on('post-visibility-changed', (updatedPost) => { const index = posts.findIndex(p => p.id === updatedPost.id); if (index !== -1) posts[index] = updatedPost; renderPosts(); }); socket.on('disconnect', (reason) => {}); socket.on('connect_error', (error) => {}); const heartbeatInterval = setInterval(() => { const username = currentUserSession?.username; if (username && socket.connected) socket.emit('user-online', username); }, 120000); window.addEventListener('beforeunload', () => { clearInterval(heartbeatInterval); if (window.socketFallback) clearInterval(window.socketFallback); if (operaMessenger) operaMessenger.stopPolling(); if (usersRefreshInterval) clearInterval(usersRefreshInterval); saveMessageCache(); if (gameRoomCode && socket) socket.emit('leave-game-room', gameRoomCode); }); } catch (e) {}
 }
 
 function updateReplyPreviewDeleted() { if (elements.replyPreview) { elements.replyPreview.innerHTML = `<div class="reply-preview" style="background-color: #ffebee; border-left-color: #f44336;"><div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:#d32f2f;">The message you replied to was deleted.</span><button onclick="clearReply()" style="margin-left:5px;font-size:12px;padding:2px 5px;">Cancel</button></div></div>`; } }
 window.addEventListener('load', function() { setTimeout(() => { const isLoggedIn = localStorage.getItem('auth_token') && localStorage.getItem('username'); if (isLoggedIn && !localStorage.getItem('hasVisitedBefore')) showAllUsersOnFirstVisit(); }, 1500); });
 function animateWelcomeText() { const urlParams = new URLSearchParams(window.location.search); if (currentUserSession !== null || urlParams.has('token')) { document.getElementById('welcome-screen').style.display = 'none'; initializeMainApp(); return; } const text = "MessageMate", animatedText = document.getElementById('animated-text'); animatedText.innerHTML = ''; for (let i = 0; i < text.length; i++) { const letter = document.createElement('span'); letter.className = 'letter'; letter.textContent = text[i]; letter.style.animationDelay = `${i * 0.1}s`; animatedText.appendChild(letter); } const isLoggedIn = currentUserSession !== null; setTimeout(() => { const welcomeScreen = document.getElementById('welcome-screen'); welcomeScreen.style.opacity = '0'; setTimeout(() => { welcomeScreen.style.display = 'none'; if (isLoggedIn) initializeMainApp(); else document.getElementById('auth-container').style.display = 'flex'; }, 500); }, 2500); }
 const currentUserForInit = currentUserSession?.username;
-if (currentUserForInit) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); }
+if (currentUserForInit) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); publishPresence(); }
 document.addEventListener('click', function (e) { if (e.target.tagName === 'IMG' && e.target.closest('.message')) openZoom(e.target.src); });
 // --- END OF JAVASCRIPT CODE ---
 </script>
