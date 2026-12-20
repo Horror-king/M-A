@@ -1,4 +1,3 @@
-// --- CUT HERE ---
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5358,6 +5357,64 @@ if (typeof io === 'undefined') {
     window.io = function() { return { on: function() {}, emit: function() {}, connected: false, disconnect: function() {} }; };
 }
 
+// ===== FIX 1: Inject CSS so message bubbles stay compact when last-seen is shown =====
+(function injectFixStyles() {
+    if (document.getElementById('fix-styles-v2')) return;
+    const style = document.createElement('style');
+    style.id = 'fix-styles-v2';
+    style.textContent = `
+        .message .message-body {
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: flex-start !important;
+            min-width: 0 !important;
+        }
+        .message .username {
+            display: inline-flex !important;
+            align-items: center !important;
+            flex-wrap: nowrap !important;
+            max-width: 100% !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            white-space: nowrap !important;
+        }
+        .message .username .last-seen-text {
+            font-size: 11px !important;
+            color: #8a8d91 !important;
+            font-weight: 400 !important;
+            margin-left: 4px !important;
+            white-space: nowrap !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            max-width: 110px !important;
+            display: inline-block !important;
+            vertical-align: middle !important;
+        }
+        .message .content {
+            width: fit-content !important;
+            max-width: 100% !important;
+            align-self: flex-start !important;
+            display: inline-block !important;
+        }
+        .message.sent .content {
+            align-self: flex-end !important;
+        }
+        .user-status-indicator.online,
+        .status-dot.online,
+        .online-dot {
+            background-color: #31a24c !important;
+        }
+        .user-status-indicator.offline {
+            background-color: #bcc0c4 !important;
+        }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+})();
+
+// 🔥 FIX 2 & 3: Shared constants and map for online users
+const ONLINE_THRESHOLD_MS = 60 * 1000;
+const knownUserLastSeen = {};
+
 function setupPasswordToggle() {
     const passwordInput = document.getElementById('auth-password');
     const toggleButton = document.getElementById('toggle-password');
@@ -5418,7 +5475,7 @@ function formatLastSeen(timestamp) {
     else { const month = lastSeen.toLocaleString('default', { month: 'short' }), day = lastSeen.getDate(), year = lastSeen.getFullYear(), currentYear = now.getFullYear(); return year === currentYear ? `${month} ${day}` : `${month} ${day}, ${year}`; }
 }
 
-// 🔥 FIXED: Compute online status from `last_seen` timestamp (45s threshold) instead of trusting the stale `status` column from the backend
+// 🔥 FIXED: Compute online status from `last_seen` (60s threshold) and store in knownUserLastSeen for Online Users panel
 async function fetchUserLastSeen(username) {
     if (!username) return { status: 'offline', last_seen: null };
     try {
@@ -5428,8 +5485,9 @@ async function fetchUserLastSeen(username) {
             const lastSeen = data.last_seen || null;
             let status = 'offline';
             if (lastSeen) {
+                knownUserLastSeen[username] = lastSeen;
                 const ageMs = Date.now() - new Date(lastSeen).getTime();
-                status = ageMs < 45000 ? 'online' : 'offline';
+                status = ageMs < ONLINE_THRESHOLD_MS ? 'online' : 'offline';
             }
             return { status, last_seen: lastSeen };
         }
@@ -5534,7 +5592,7 @@ function displayMessage(text, sender, repliedTo = null, username = '', messageId
     updateScrollState(); if (username && status === 'offline') updateUserStatusIndicator(username, status, lastSeen);
 }
 
-// 🔥 FIXED: Compute initial status from msg.last_seen instead of trusting stale msg.user_status from backend
+// 🔥 FIXED: Compute status from last_seen and update knownUserLastSeen
 function renderMessages(messages, isFirstLoad = false) {
     if (!elements.chatContainer) return;
     if (isFirstLoad) elements.chatContainer.innerHTML = '';
@@ -5543,9 +5601,10 @@ function renderMessages(messages, isFirstLoad = false) {
     for (const msg of sortedMessages) {
         const isOwn = msg.username?.trim().toLowerCase() === currentUserSession?.username?.trim().toLowerCase();
         let lastSeen = msg.last_seen || null;
+        if (lastSeen && msg.username) knownUserLastSeen[msg.username] = lastSeen;
         let status = 'offline';
         if (msg.username === 'AI' || msg.username === 'Bot') { status = 'online'; }
-        else if (lastSeen) { const ageMs = Date.now() - new Date(lastSeen).getTime(); status = ageMs < 45000 ? 'online' : 'offline'; }
+        else if (lastSeen) { const ageMs = Date.now() - new Date(lastSeen).getTime(); status = ageMs < ONLINE_THRESHOLD_MS ? 'online' : 'offline'; }
         if (msg.username) usersToUpdate.add(msg.username);
         if (msg.id) { messageContentCache[msg.id] = { content: msg.content, image_url: msg.image_url || null }; saveMessageCache(); }
         let replyImageUrl = null;
@@ -5554,7 +5613,9 @@ function renderMessages(messages, isFirstLoad = false) {
         addMessageTouchListeners(messageDiv); fragment.appendChild(messageDiv);
     }
     if (isFirstLoad) { elements.chatContainer.appendChild(fragment); requestAnimationFrame(() => { elements.chatContainer.scrollTop = elements.chatContainer.scrollHeight; isAtBottom = true; }); } else elements.chatContainer.prepend(fragment);
-    usersToUpdate.forEach(username => { updateUserStatusIndicator(username); }); saveMessageCache();
+    usersToUpdate.forEach(username => { updateUserStatusIndicator(username); });
+    updateOnlineUsersList(onlineUsers);
+    saveMessageCache();
 }
 
 let allUsersList = [], filteredUsers = [], currentFilter = 'all', currentSearchQuery = '';
@@ -6060,10 +6121,38 @@ async function loadMessages() {
     } catch (error) { const chatContainer = document.getElementById('chat-container'); if (chatContainer && chatContainer.querySelector('.chat-loading')) chatContainer.innerHTML = `<div class="no-messages" style="text-align:center;color:#e53e3e;padding:40px 20px;"><p>Failed to load messages. Please check your connection.</p><button onclick="loadMessages()" style="margin-top:10px;padding:8px 15px;background:#4267B2;color:white;border:none;border-radius:5px;cursor:pointer;">Retry</button></div>`; if (socket && socket.connected) socket.emit('request-messages'); } finally { isLoadingMessages = false; }
 }
 
-function updateOnlineUsersList(onlineUsers) {
-    let finalList = Array.from(new Set(onlineUsers));
+// 🔥 FIXED: Merge fresh knownUserLastSeen users so ALL online users appear in panel
+function updateOnlineUsersList(onlineUsersFromBackend) {
+    const now = Date.now();
+    let finalList = Array.from(new Set(onlineUsersFromBackend || []));
+
+    // Add current user
     const currentUsername = currentUserSession?.username;
-    if (currentUsername && !finalList.includes(currentUsername)) finalList.push(currentUsername);
+    if (currentUsername) {
+        knownUserLastSeen[currentUsername] = new Date(now).toISOString();
+        if (!finalList.includes(currentUsername)) finalList.push(currentUsername);
+    }
+
+    // Add anyone whose last_seen is fresh (from messages/heartbeats/last-seen endpoint)
+    Object.entries(knownUserLastSeen).forEach(([uname, ts]) => {
+        if (!ts) return;
+        const ageMs = now - new Date(ts).getTime();
+        if (ageMs < ONLINE_THRESHOLD_MS && !finalList.includes(uname)) {
+            finalList.push(uname);
+        }
+    });
+
+    // Prune stale users (except permanent bots, current user, or backend-confirmed if no timestamp)
+    finalList = finalList.filter(u => {
+        if (u === 'AI' || u === 'Bot') return true;
+        if (currentUsername && u === currentUsername) return true;
+        const ls = knownUserLastSeen[u];
+        if (ls) return (now - new Date(ls).getTime()) < ONLINE_THRESHOLD_MS;
+        return true;
+    });
+
+    finalList = Array.from(new Set(finalList));
+    onlineUsers = finalList;
     updateSingleOnlineList('online-users-list', 'online-count', finalList);
     updateSingleOnlineList('private-online-users-list', 'private-online-count', finalList);
 }
@@ -6090,13 +6179,14 @@ function checkIfAtBottom(container) { if (!container) return true; const thresho
 function handlePrivateScroll() { if (!privateContainer || !privateGoTopBtn) return; const scrollTop = privateContainer.scrollTop; if (scrollTop > 200) { privateGoTopBtn.style.display = 'flex'; privateGoTopBtn.classList.add('visible'); } else { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } }
 function scrollPrivateToTop(e) { if (e) e.preventDefault(); if (privateContainer) privateContainer.scrollTo({ top: 0, behavior: 'smooth' }); }
 
-// 🔥 FIXED: Don't mark users offline when they switch tabs. They stay online via heartbeat until they close the tab.
 function handleVisibilityChange() {
     const username = currentUserSession?.username;
     if (!username) return;
     if (document.visibilityState === 'visible') {
         try { fetch('/api/presence/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username }) }).catch(() => {}); } catch (e) {}
         if (socket) socket.emit('user-online', username);
+        knownUserLastSeen[username] = new Date().toISOString();
+        updateOnlineUsersList(onlineUsers);
     }
 }
 function handleBeforeUnload() { const username = currentUserSession?.username; if (!username) return; try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} if (socket) socket.emit('user-away', username); }
@@ -6207,9 +6297,11 @@ function initSupabaseRealtime() {
             supabasePublicChannel.on('broadcast', { event: 'post_deleted' }, (env) => { try { const p = env && env.payload ? env.payload : env; const postId = (p && p.id) ? p.id : p; posts = posts.filter(x => x.id !== postId); const el = document.querySelector(`[data-post-id="${postId}"]`); if (el) el.remove(); } catch (e) {} });
             supabasePublicChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'user_profiles' }, (payload) => {
                 if (payload.new && payload.new.username) {
-                    const status = (payload.new.last_active && new Date(payload.new.last_active).getTime() > Date.now() - 2 * 60 * 1000) ? 'online' : 'offline';
-                    try { updateUserStatusIndicator(payload.new.username, status, payload.new.last_active); } catch (e) {}
-                    try { updateAllMessagesFromUser(payload.new.username, status, payload.new.last_active); } catch (e) {}
+                    const lastActive = payload.new.last_active;
+                    if (lastActive) knownUserLastSeen[payload.new.username] = lastActive;
+                    const status = (lastActive && (Date.now() - new Date(lastActive).getTime()) < ONLINE_THRESHOLD_MS) ? 'online' : 'offline';
+                    try { updateUserStatusIndicator(payload.new.username, status, lastActive); } catch (e) {}
+                    try { updateAllMessagesFromUser(payload.new.username, status, lastActive); } catch (e) {}
                     fetchOnlineUsers();
                 }
             });
@@ -6233,7 +6325,7 @@ function initSupabaseRealtime() {
     } catch (e) { console.error('❌ Failed to init Supabase Realtime:', e); }
 }
 
-// 🔥 FIXED: Compute fresh status from message.last_seen (ignores stale message.user_status from backend)
+// 🔥 FIXED: Mark sender as active when new message arrives so green dot + online panel update immediately
 function handleRealtimeNewMessage(payloadOrMessage) {
     let message = payloadOrMessage;
     if (payloadOrMessage && payloadOrMessage.new) { message = payloadOrMessage.new; }
@@ -6244,11 +6336,18 @@ function handleRealtimeNewMessage(payloadOrMessage) {
     messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache();
     let replyImageUrl = pendingReplyImages && pendingReplyImages[message.id] ? pendingReplyImages[message.id] : null;
 
-    let freshStatus = 'offline';
     let freshLastSeen = message.last_seen || null;
+    const createdRecent = message.created_at && (Date.now() - new Date(message.created_at).getTime()) < ONLINE_THRESHOLD_MS;
+    if (!freshLastSeen && createdRecent && message.username) freshLastSeen = new Date().toISOString();
+    if (freshLastSeen && message.username) knownUserLastSeen[message.username] = freshLastSeen;
+
+    let freshStatus = 'offline';
     if (message.username === 'AI' || message.username === 'Bot') { freshStatus = 'online'; }
-    else if (freshLastSeen) { const ageMs = Date.now() - new Date(freshLastSeen).getTime(); freshStatus = ageMs < 45000 ? 'online' : 'offline'; }
+    else if (freshLastSeen) { const ageMs = Date.now() - new Date(freshLastSeen).getTime(); freshStatus = ageMs < ONLINE_THRESHOLD_MS ? 'online' : 'offline'; }
+
     displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to || null, message.username, message.id, true, freshStatus, freshLastSeen, message.image_url || null, replyImageUrl);
+    if (message.username) updateUserStatusIndicator(message.username, freshStatus, freshLastSeen);
+    updateOnlineUsersList(onlineUsers);
     if (document.visibilityState !== 'visible' && !isOwnMessage) { try { showNotification(message.username, message.content); } catch (e) {} }
 }
 
@@ -6260,11 +6359,22 @@ function handleRealtimeMessageDeleted(payloadOrId) {
 
 function handleRealtimeUserStatus(data) {
     if (!data) return;
-    if (Array.isArray(data.onlineUsers)) { const unique = Array.from(new Set(data.onlineUsers)); onlineUsers = unique; try { updateOnlineUsersList(unique); } catch (e) {} }
-    if (data.username && data.status) { try { updateAllMessagesFromUser(data.username, data.status, data.lastSeen); } catch (e) {} try { updateUserStatusIndicator(data.username, data.status, data.lastSeen); } catch (e) {} }
+    if (Array.isArray(data.onlineUsers)) {
+        const now = new Date().toISOString();
+        const unique = Array.from(new Set(data.onlineUsers));
+        unique.forEach(u => { knownUserLastSeen[u] = now; });
+        updateOnlineUsersList(unique);
+    }
+    if (data.username && data.status) {
+        if (data.status === 'online') knownUserLastSeen[data.username] = data.lastSeen || new Date().toISOString();
+        try { updateAllMessagesFromUser(data.username, data.status, data.lastSeen); } catch (e) {}
+        try { updateUserStatusIndicator(data.username, data.status, data.lastSeen); } catch (e) {}
+        updateOnlineUsersList(onlineUsers);
+    }
 }
 function cleanupSupabaseRealtime() { try { if (supabasePublicChannel && supabaseClient) supabaseClient.removeChannel(supabasePublicChannel); } catch (e) {} try { if (supabasePrivateChannel && supabaseClient) supabaseClient.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePublicChannel = null; supabasePrivateChannel = null; supabaseRealtimeInitializedForUser = null; if (window.realtimeFallbackInterval) clearInterval(window.realtimeFallbackInterval); }
 
+// 🔥 FIXED: Mark backend-returned users as fresh in knownUserLastSeen so panel never loses them
 async function fetchOnlineUsers() {
     try {
         let response = await fetch('/api/presence/online', { cache: 'no-store' });
@@ -6272,7 +6382,11 @@ async function fetchOnlineUsers() {
         if (response.ok) {
             const data = await response.json();
             const users = Array.isArray(data) ? data : (data && Array.isArray(data.onlineUsers) ? data.onlineUsers : null);
-            if (Array.isArray(users)) { const uniqueUsers = Array.from(new Set(users)); onlineUsers = uniqueUsers; updateOnlineUsersList(uniqueUsers); }
+            if (Array.isArray(users)) {
+                const now = new Date().toISOString();
+                users.forEach(u => { knownUserLastSeen[u] = now; });
+                updateOnlineUsersList(users);
+            }
         }
     } catch (error) { console.warn('⚠️ Failed to fetch online users:', error.message); }
 }
@@ -6306,29 +6420,32 @@ function initializeMainApp() {
     
     const myUsername = currentUserSession?.username;
     if (myUsername) {
-        try { fetch('/api/presence/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: myUsername }) }).then(res => res.json()).then(data => { if (data.success && data.onlineUsers) { const unique = Array.from(new Set(data.onlineUsers)); onlineUsers = unique; updateOnlineUsersList(unique); } }).catch(() => {}); } catch (e) {}
+        knownUserLastSeen[myUsername] = new Date().toISOString();
+        try { fetch('/api/presence/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: myUsername }) }).then(res => res.json()).then(data => { if (data.success && data.onlineUsers) { const now = new Date().toISOString(); data.onlineUsers.forEach(u => knownUserLastSeen[u] = now); updateOnlineUsersList(data.onlineUsers); } }).catch(() => {}); } catch (e) {}
     }
     
     setTimeout(fetchOnlineUsers, 300);
     if (window.onlineUsersInterval) clearInterval(window.onlineUsersInterval);
 
-    // 🔥 FIXED: Refresh message status dots every 15s. Combined with the fixed fetchUserLastSeen, stale green dots become grey "last seen X ago"
-    window.onlineUsersInterval = setInterval(() => {
+    // 🔥 FIXED: Refresh dots AND panel every 15s; await last-seen updates then re-render online panel
+    window.onlineUsersInterval = setInterval(async () => {
         fetchOnlineUsers();
         const messageUsernames = new Set();
         document.querySelectorAll('#chat-container .message[data-username]').forEach(el => {
             if (el.dataset.username && el.dataset.username !== currentUserSession?.username) messageUsernames.add(el.dataset.username);
         });
-        Array.from(messageUsernames).slice(0, 20).forEach(u => updateUserStatusIndicator(u));
+        await Promise.all(Array.from(messageUsernames).slice(0, 20).map(u => updateUserStatusIndicator(u)));
+        updateOnlineUsersList(onlineUsers);
     }, 15000);
     
     if (window.heartbeatInterval) clearInterval(window.heartbeatInterval);
     window.heartbeatInterval = setInterval(() => {
         const uname = currentUserSession?.username;
         if (!uname) return;
+        knownUserLastSeen[uname] = new Date().toISOString();
         fetch('/api/presence/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: uname }) })
         .then(res => res.json())
-        .then(data => { if (data.success && data.onlineUsers) { const unique = Array.from(new Set(data.onlineUsers)); onlineUsers = unique; updateOnlineUsersList(unique); } })
+        .then(data => { if (data.success && data.onlineUsers) { const now = new Date().toISOString(); data.onlineUsers.forEach(u => knownUserLastSeen[u] = now); updateOnlineUsersList(data.onlineUsers); } })
         .catch(() => {});
     }, 15000);
     
@@ -6433,10 +6550,12 @@ async function sendMessage() {
         const imageUrlRegex = /^(https?:\/\/[^\s]+\.(?:png|jpe?g|gif|webp|bmp|svg))(?:\?[^\s]*)?$/i;
         let payload = imageUrlRegex.test(content) ? { content: '', username, image_url: content, reply_to: replyToMessageId || null } : { content, username, image_url: '', reply_to: replyToMessageId || null };
         let savedMessage;
+        knownUserLastSeen[username] = new Date().toISOString();
         if (operaMessenger.isOperaMini) { const result = await operaMessenger.sendMessage(payload.content, username); if (result.error) throw new Error(result.error); savedMessage = { content: payload.content, username, reply_to: replyToMessageId || null, id: result.id || Date.now().toString(), image_url: payload.image_url }; }
         else { const token = localStorage.getItem('auth_token'); const response = await fetch('/api/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' }, body: JSON.stringify(payload) }); if (!response.ok) { const errorData = await response.json().catch(() => ({})); throw new Error(errorData.error || 'Failed to send message'); } savedMessage = await response.json(); }
         if (replyToImageUrl) { pendingReplyImages[savedMessage.id] = replyToImageUrl; setTimeout(() => { delete pendingReplyImages[savedMessage.id]; }, 60000); }
         displayMessage(savedMessage.content, 'sent', savedMessage.reply_to, savedMessage.username, savedMessage.id, true, null, null, savedMessage.image_url, replyToImageUrl);
+        updateOnlineUsersList(onlineUsers);
         elements.messageInput.value = ''; autoResize(elements.messageInput); clearReply();
         if (!content.startsWith('!') && !imageUrlRegex.test(content)) fetchChatResponse(content);
     } catch (error) { showError(error.message); delete lastSentMessages.main[messageKey]; }
