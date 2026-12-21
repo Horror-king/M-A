@@ -1,5 +1,3 @@
-
-// --- CUT HERE ---
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5419,7 +5417,7 @@ if (typeof io === 'undefined') {
 
 // ===== Shared Supabase & presence config =====
 const SUPABASE_URL = 'https://rqissetffrnkfzfgsngm.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJxaXNzZXRmZnJua2Z6ZmdzbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkxNzU2NzIsImV4cCI6MjA3NDc1MTY3Mn0.6tCuI4yhn3EXlua9na4kkgMqX6PL00GxjEuY0QG2bTg';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJxaXNzZXRmZnJua2Z6ZmdzbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkxNzU2NzIsImV4cCI6MjA3NDc1MTY3Mn0.6tCuI4yhn3EXlua9na4kkgMqX6PL00GxjEuYQG2bTg';
 
 const ONLINE_THRESHOLD_MS = 60 * 1000;
 const knownUserLastSeen = {};
@@ -5438,7 +5436,6 @@ function ensureSupabaseClient() {
     return supabaseClient;
 }
 
-// 🔥 Publish presence immediately (works without sending any message)
 async function publishPresence() {
     const username = currentUserSession?.username;
     if (!username) return;
@@ -5598,17 +5595,29 @@ async function fetchUserLastSeen(username) {
     } catch (error) { return { status: 'offline', last_seen: null }; }
 }
 
-// 🔥 Update message username dots only (green dot if online; no offline dot; no last-seen text)
-function applyMessageStatusDot(username, isOnline) {
-    document.querySelectorAll(`.message[data-username="${username}"] .username`).forEach(usernameDiv => {
+// 🔥 FIXED: Apply green dot when online; add "last seen X ago" text when offline (keeps sent time untouched)
+function applyMessageStatusDot(username, isOnline, lastSeen = null) {
+    document.querySelectorAll(`.message[data-username="${username}"]`).forEach(msgEl => {
+        if (lastSeen) msgEl.dataset.lastSeen = lastSeen;
+        const usernameDiv = msgEl.querySelector('.username');
+        if (!usernameDiv) return;
         usernameDiv.querySelectorAll('.user-status-indicator').forEach(el => el.remove());
+        usernameDiv.querySelectorAll('.last-seen-text').forEach(el => el.remove());
+        const timeEl = usernameDiv.querySelector('.message-time-text');
         if (isOnline) {
             const dot = document.createElement('span');
             dot.className = 'user-status-indicator online';
             dot.title = 'Online';
-            const timeEl = usernameDiv.querySelector('.message-time-text');
             if (timeEl) usernameDiv.insertBefore(dot, timeEl);
             else usernameDiv.appendChild(dot);
+        } else {
+            const ls = lastSeen || msgEl.dataset.lastSeen || '';
+            if (ls) {
+                const lastSeenText = document.createElement('span');
+                lastSeenText.className = 'last-seen-text';
+                lastSeenText.textContent = ` • last seen ${formatLastSeen(ls)}`;
+                usernameDiv.appendChild(lastSeenText);
+            }
         }
     });
 }
@@ -5627,10 +5636,10 @@ async function updateUserStatusIndicator(username, status, lastSeen = null) {
     if (!finalStatus || finalStatus === 'offline') {
         const userData = await fetchUserLastSeen(username);
         finalStatus = userData.status;
-        finalLastSeen = userData.last_seen;
+        finalLastSeen = userData.last_seen || knownUserLastSeen[username] || finalLastSeen;
     }
 
-    applyMessageStatusDot(username, finalStatus === 'online');
+    applyMessageStatusDot(username, finalStatus === 'online', finalLastSeen);
     updateUserDirectoryStatus(username, finalStatus, finalLastSeen);
 }
 
@@ -5656,16 +5665,17 @@ async function updateAllMessagesFromUser(username, status, lastSeen) {
             finalStatus = 'online'; finalLastSeen = known;
         } else {
             const userData = await fetchUserLastSeen(username);
-            finalStatus = userData.status; finalLastSeen = userData.last_seen;
+            finalStatus = userData.status; finalLastSeen = userData.last_seen || finalLastSeen;
         }
     }
-    applyMessageStatusDot(username, finalStatus === 'online');
+    applyMessageStatusDot(username, finalStatus === 'online', finalLastSeen);
 }
 
 function createMessageElement(text, sender, repliedTo = null, username = '', messageId = null, status = 'offline', lastSeen = null, image_url = null, replyImageUrl = null, messageTimestamp = null) {
     const messageDiv = document.createElement('div'); messageDiv.className = `message ${sender}`;
     if (messageId) messageDiv.dataset.id = messageId;
     messageDiv.dataset.content = text; messageDiv.dataset.username = username; messageDiv.dataset.timestamp = messageTimestamp || Date.now();
+    if (lastSeen) messageDiv.dataset.lastSeen = lastSeen;
     if (sender === 'received') {
         const avatarDiv = document.createElement('div'); avatarDiv.className = 'avatar';
         const img = new Image(); img.src = getAvatarUrl(username); img.alt = "avatar"; img.loading = "lazy";
@@ -5675,16 +5685,25 @@ function createMessageElement(text, sender, repliedTo = null, username = '', mes
         const usernameDiv = document.createElement('div'); usernameDiv.className = 'username';
         usernameDiv.onclick = (e) => { e.stopPropagation(); showUserProfile(username); };
         usernameDiv.appendChild(document.createTextNode(username + ' '));
+        // 🔥 Green dot for online users
         if (status === 'online') {
             const statusIndicator = document.createElement('span');
             statusIndicator.className = 'user-status-indicator online';
             statusIndicator.title = 'Online';
             usernameDiv.appendChild(statusIndicator);
         }
+        // 🔥 Sent time always shown
         const sentTimeText = document.createElement('span');
         sentTimeText.className = 'message-time-text';
         sentTimeText.textContent = ` • ${formatMessageTime(messageTimestamp || Date.now())}`;
         usernameDiv.appendChild(sentTimeText);
+        // 🔥 Last seen also shown when offline
+        if (status !== 'online' && lastSeen) {
+            const lastSeenText = document.createElement('span');
+            lastSeenText.className = 'last-seen-text';
+            lastSeenText.textContent = ` • last seen ${formatLastSeen(lastSeen)}`;
+            usernameDiv.appendChild(lastSeenText);
+        }
         messageBody.appendChild(usernameDiv);
         const contentDiv = document.createElement('div'); contentDiv.className = 'content';
         if (repliedTo) {
@@ -6114,7 +6133,6 @@ function displayPrivateUserMessage(text, sender, timestamp, username) {
     setTimeout(() => { messagesContainer.scrollTop = messagesContainer.scrollHeight; }, 10);
 }
 
-// 🔥 FIXED: Set guard key BEFORE optimistic display + fetch so any realtime echo is deduped
 async function sendPrivateMessageToUser() {
     if (!currentPrivateChatUser) { showError('Please select a user to message'); return; }
     const input = document.getElementById('private-message-input'); if (!input) return;
@@ -6124,7 +6142,6 @@ async function sendPrivateMessageToUser() {
     if (lastSentMessages.private[messageKey] && Date.now() - lastSentMessages.private[messageKey] < 3000) return;
     lastSentMessages.private[messageKey] = Date.now();
 
-    // 🆕 Guard key BEFORE optimistic display + fetch — prevents realtime echo doubling
     const guardKey = `display-${currentUser}-${currentPrivateChatUser}-${content}-`;
     lastSentMessages.private[guardKey] = Date.now();
     setTimeout(() => { delete lastSentMessages.private[guardKey]; }, 10000);
@@ -6151,7 +6168,6 @@ async function sendPrivateMessageToUser() {
     } catch (error) { console.warn('Private message error:', error.message); }
 }
 
-// 🔥 FIXED: Check both messageKey (with id) and guardKey (no id) to prevent double display from realtime echo
 function handleNewPrivateMessage(message) {
     const currentUser = currentUserSession?.username;
     if (message.sender_username === currentUser || message.receiver_username === currentUser) {
@@ -6266,7 +6282,6 @@ async function loadMessages() {
     } catch (error) { const chatContainer = document.getElementById('chat-container'); if (chatContainer && chatContainer.querySelector('.chat-loading')) chatContainer.innerHTML = `<div class="no-messages" style="text-align:center;color:#e53e3e;padding:40px 20px;"><p>Failed to load messages. Please check your connection.</p><button onclick="loadMessages()" style="margin-top:10px;padding:8px 15px;background:#4267B2;color:white;border:none;border-radius:5px;cursor:pointer;">Retry</button></div>`; if (socket && socket.connected) socket.emit('request-messages'); } finally { isLoadingMessages = false; }
 }
 
-// 🔥 Merge fresh knownUserLastSeen users so ALL active users appear in Online Users panel
 function updateOnlineUsersList(onlineUsersFromBackend) {
     const now = Date.now();
     let finalList = Array.from(new Set(onlineUsersFromBackend || []));
@@ -6300,25 +6315,46 @@ function updateOnlineUsersList(onlineUsersFromBackend) {
     updateSingleOnlineList('online-users-list', 'online-count', finalList);
     updateSingleOnlineList('private-online-users-list', 'private-online-count', finalList);
 
+    // 🔥 Apply status dot + last-seen text per unique username in chat
+    const usernamesInChat = new Set();
     document.querySelectorAll('#chat-container .message[data-username]').forEach(msgEl => {
         const uname = msgEl.dataset.username;
-        if (!uname || (currentUsername && uname === currentUsername)) return;
-        applyMessageStatusDot(uname, finalList.includes(uname));
+        if (uname && (!currentUsername || uname !== currentUsername)) usernamesInChat.add(uname);
+    });
+    usernamesInChat.forEach(uname => {
+        applyMessageStatusDot(uname, finalList.includes(uname), knownUserLastSeen[uname] || null);
     });
 }
 
+// 🔥 FIXED: Per-list render version prevents overlapping async renders from doubling users
+const onlineListRenderVersions = {};
 async function updateSingleOnlineList(listElementId, countElementId, onlineUsers) {
-    const onlineList = document.getElementById(listElementId), onlineCount = document.getElementById(countElementId);
+    const version = (onlineListRenderVersions[listElementId] || 0) + 1;
+    onlineListRenderVersions[listElementId] = version;
+
+    const uniqueUsers = Array.from(new Set(onlineUsers || []));
+    const renderedElements = [];
+    for (const user of uniqueUsers) {
+        const profile = await fetchUserProfileFromServer(user);
+        const avatarUrl = profile.avatar || getAvatarUrl(user);
+        const displayName = profile.display_name || user;
+        const userElement = document.createElement('div');
+        userElement.className = 'online-user';
+        userElement.innerHTML = `<div class="online-user-avatar"><img src="${avatarUrl}" alt="${displayName}" loading="lazy"><div class="online-dot"></div></div><div class="online-user-info"><div class="online-user-name">${displayName}</div></div>`;
+        userElement.onclick = () => { showUserProfile(user); };
+        renderedElements.push(userElement);
+    }
+
+    // Skip if a newer render started while we were fetching profiles
+    if (onlineListRenderVersions[listElementId] !== version) return;
+
+    const onlineList = document.getElementById(listElementId);
     if (onlineList) {
         onlineList.innerHTML = '';
-        for (const user of onlineUsers) {
-            const userElement = document.createElement('div'); userElement.className = 'online-user';
-            const profile = await fetchUserProfileFromServer(user), avatarUrl = profile.avatar || getAvatarUrl(user), displayName = profile.display_name || user;
-            userElement.innerHTML = `<div class="online-user-avatar"><img src="${avatarUrl}" alt="${displayName}" loading="lazy"><div class="online-dot"></div></div><div class="online-user-info"><div class="online-user-name">${displayName}</div></div>`;
-            userElement.onclick = () => { showUserProfile(user); }; onlineList.appendChild(userElement);
-        }
+        renderedElements.forEach(el => onlineList.appendChild(el));
     }
-    if (onlineCount) onlineCount.textContent = onlineUsers.length;
+    const onlineCount = document.getElementById(countElementId);
+    if (onlineCount) onlineCount.textContent = uniqueUsers.length;
 }
 
 function removeOfflineUser(username) { removeUserFromSingleList('online-users-list', 'online-count', username); removeUserFromSingleList('private-online-users-list', 'private-online-count', username); updateUserStatusIndicator(username, 'offline'); }
@@ -6397,7 +6433,6 @@ function setupPrivateMessageInputHandlers() {
     finalSendButton.disabled = true; finalSendButton.classList.remove('enabled');
 }
 
-// 🔥 FIXED: Private AI input handlers — button now turns blue when typing
 function setupPrivateAIInputHandlers() {
     const input = document.getElementById('private-user-input');
     const sendBtn = document.getElementById('private-send-button');
@@ -6565,7 +6600,6 @@ function handleRealtimeUserStatus(data) {
 }
 function cleanupSupabaseRealtime() { try { if (supabasePublicChannel && supabaseClient) supabaseClient.removeChannel(supabasePublicChannel); } catch (e) {} try { if (supabasePrivateChannel && supabaseClient) supabaseClient.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePublicChannel = null; supabasePrivateChannel = null; supabaseRealtimeInitializedForUser = null; if (window.realtimeFallbackInterval) clearInterval(window.realtimeFallbackInterval); }
 
-// 🔥 Query Supabase directly for active user_profiles so presence works even if backend endpoint is stale
 async function fetchOnlineUsers() {
     const nowIso = new Date().toISOString();
     const client = ensureSupabaseClient();
