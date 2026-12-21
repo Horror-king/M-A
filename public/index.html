@@ -1,3 +1,5 @@
+
+// --- CUT HERE ---
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5357,11 +5359,11 @@ if (typeof io === 'undefined') {
     window.io = function() { return { on: function() {}, emit: function() {}, connected: false, disconnect: function() {} }; };
 }
 
-// ===== FIX: Inject CSS for compact bubbles, dots, and time/last-seen =====
+// ===== FIX: Inject CSS so bubbles stay compact and time/dot render cleanly =====
 (function injectFixStyles() {
-    if (document.getElementById('fix-styles-v4')) return;
+    if (document.getElementById('fix-styles-v3')) return;
     const style = document.createElement('style');
-    style.id = 'fix-styles-v4';
+    style.id = 'fix-styles-v3';
     style.textContent = `
         .message .message-body {
             display: flex !important;
@@ -5378,14 +5380,7 @@ if (typeof io === 'undefined') {
             text-overflow: ellipsis !important;
             white-space: nowrap !important;
         }
-        .message .username .message-time-text {
-            font-size: 11px !important;
-            color: #8a8d91 !important;
-            font-weight: 400 !important;
-            margin-left: 2px !important;
-            white-space: nowrap !important;
-            display: inline-block !important;
-        }
+        .message .username .message-time-text,
         .message .username .last-seen-text {
             font-size: 11px !important;
             color: #8a8d91 !important;
@@ -5394,8 +5389,12 @@ if (typeof io === 'undefined') {
             white-space: nowrap !important;
             overflow: hidden !important;
             text-overflow: ellipsis !important;
-            max-width: 150px !important;
+            max-width: 120px !important;
             display: inline-block !important;
+            vertical-align: middle !important;
+        }
+        .message .username .user-status-indicator.offline {
+            display: none !important;
         }
         .message .content {
             width: fit-content !important;
@@ -5418,13 +5417,12 @@ if (typeof io === 'undefined') {
     (document.head || document.documentElement).appendChild(style);
 })();
 
-// ===== Shared config =====
+// ===== Shared Supabase & presence config =====
 const SUPABASE_URL = 'https://rqissetffrnkfzfgsngm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJxaXNzZXRmZnJua2Z6ZmdzbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkxNzU2NzIsImV4cCI6MjA3NDc1MTY3Mn0.6tCuI4yhn3EXlua9na4kkgMqX6PL00GxjEuY0QG2bTg';
 
 const ONLINE_THRESHOLD_MS = 60 * 1000;
 const knownUserLastSeen = {};
-const PRESENCE_BROADCAST_TOPIC = 'chat:global';
 
 let supabaseClient = null, supabasePublicChannel = null, supabasePrivateChannel = null, supabaseRealtimeInitializedForUser = null;
 
@@ -5440,32 +5438,13 @@ function ensureSupabaseClient() {
     return supabaseClient;
 }
 
-// 🔥 Robust presence publish — fires immediately on browser open, no message needed
+// 🔥 Publish presence immediately (works without sending any message)
 async function publishPresence() {
     const username = currentUserSession?.username;
     if (!username) return;
     const now = new Date().toISOString();
     knownUserLastSeen[username] = now;
 
-    // Path 1: Backend heartbeat (uses service-role key — always writes)
-    let backendList = null;
-    try {
-        const res = await fetch('/api/presence/heartbeat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username })
-        });
-        if (res.ok) {
-            const data = await res.json();
-            if (data && data.success && Array.isArray(data.onlineUsers)) {
-                backendList = data.onlineUsers;
-                const ts = new Date().toISOString();
-                backendList.forEach(u => { if (u) knownUserLastSeen[u] = ts; });
-            }
-        }
-    } catch (e) {}
-
-    // Path 2: Direct Supabase upsert (fallback if backend fails)
     try {
         const client = ensureSupabaseClient();
         if (client) {
@@ -5474,9 +5453,8 @@ async function publishPresence() {
                 { onConflict: 'username' }
             );
         }
-    } catch (e) {}
+    } catch (e) { /* ignore direct DB errors */ }
 
-    // Path 3: Broadcast over realtime channel (instant push to other browsers)
     try {
         if (supabasePublicChannel) {
             supabasePublicChannel.send({
@@ -5485,11 +5463,22 @@ async function publishPresence() {
                 payload: { username, status: 'online', last_active: now }
             });
         }
+    } catch (e) { /* channel may not be subscribed yet */ }
+
+    try {
+        fetch('/api/presence/heartbeat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username })
+        }).then(r => r.json()).then(data => {
+            if (data && data.success && Array.isArray(data.onlineUsers)) {
+                const ts = new Date().toISOString();
+                data.onlineUsers.forEach(u => { if (u) knownUserLastSeen[u] = ts; });
+            }
+        }).catch(() => {});
     } catch (e) {}
 
-    // Immediately refresh panel from all sources
-    if (backendList) updateOnlineUsersList(backendList);
-    else updateOnlineUsersList(onlineUsers);
+    updateOnlineUsersList(onlineUsers);
 }
 
 async function markOfflineNow() {
@@ -5518,11 +5507,12 @@ function setupPasswordToggle() {
     const passwordInput = document.getElementById('auth-password');
     const toggleButton = document.getElementById('toggle-password');
     const eyeIcon = toggleButton.querySelector('i');
+    
     if (passwordInput && toggleButton) {
         toggleButton.addEventListener('click', function() {
             const type = passwordInput.getAttribute('type') === 'password' ? 'text' : 'password';
             passwordInput.setAttribute('type', type);
-            if (type === 'text') { eyeIcon.classList.remove('fa-eye'); eyeIcon.classList.add('fa-eye-slash'); toggleButton.title = "Hide password"; }
+            if (type === 'text') { eyeIcon.classList.remove('fa-eye'); eyeIcon.classList.add('fa-eye-slash'); toggleButton.title = "Hide password"; } 
             else { eyeIcon.classList.remove('fa-eye-slash'); eyeIcon.classList.add('fa-eye'); toggleButton.title = "Show password"; }
         });
         passwordInput.addEventListener('keydown', function(e) { if (e.key === 'Enter' && document.activeElement === passwordInput) { e.preventDefault(); toggleButton.click(); } });
@@ -5608,23 +5598,17 @@ async function fetchUserLastSeen(username) {
     } catch (error) { return { status: 'offline', last_seen: null }; }
 }
 
-// 🔥 Rebuild username div: dot (green/grey) + sent time + last seen (if offline)
-function applyMessageStatus(username, isOnline, lastSeen) {
+// 🔥 Update message username dots only (green dot if online; no offline dot; no last-seen text)
+function applyMessageStatusDot(username, isOnline) {
     document.querySelectorAll(`.message[data-username="${username}"] .username`).forEach(usernameDiv => {
-        usernameDiv.querySelectorAll('.user-status-indicator, .last-seen-text').forEach(el => el.remove());
-
-        const dot = document.createElement('span');
-        dot.className = isOnline ? 'user-status-indicator online' : 'user-status-indicator offline';
-        dot.title = isOnline ? 'Online' : 'Offline';
-        const timeEl = usernameDiv.querySelector('.message-time-text');
-        if (timeEl) usernameDiv.insertBefore(dot, timeEl);
-        else usernameDiv.appendChild(dot);
-
-        if (!isOnline && lastSeen) {
-            const lastSeenText = document.createElement('span');
-            lastSeenText.className = 'last-seen-text';
-            lastSeenText.textContent = ` • last seen ${formatLastSeen(lastSeen)}`;
-            usernameDiv.appendChild(lastSeenText);
+        usernameDiv.querySelectorAll('.user-status-indicator').forEach(el => el.remove());
+        if (isOnline) {
+            const dot = document.createElement('span');
+            dot.className = 'user-status-indicator online';
+            dot.title = 'Online';
+            const timeEl = usernameDiv.querySelector('.message-time-text');
+            if (timeEl) usernameDiv.insertBefore(dot, timeEl);
+            else usernameDiv.appendChild(dot);
         }
     });
 }
@@ -5633,10 +5617,11 @@ async function updateUserStatusIndicator(username, status, lastSeen = null) {
     if (!username) return;
     let finalStatus = status, finalLastSeen = lastSeen;
 
-    if (!finalStatus || finalStatus === 'offline') {
+    if ((!finalStatus || finalStatus === 'offline')) {
         const known = knownUserLastSeen[username];
-        if (known && (Date.now() - new Date(known).getTime()) < ONLINE_THRESHOLD_MS) {
-            finalStatus = 'online'; finalLastSeen = known;
+        if (known) {
+            const age = Date.now() - new Date(known).getTime();
+            if (age < ONLINE_THRESHOLD_MS) { finalStatus = 'online'; finalLastSeen = known; }
         }
     }
     if (!finalStatus || finalStatus === 'offline') {
@@ -5645,7 +5630,7 @@ async function updateUserStatusIndicator(username, status, lastSeen = null) {
         finalLastSeen = userData.last_seen;
     }
 
-    applyMessageStatus(username, finalStatus === 'online', finalLastSeen);
+    applyMessageStatusDot(username, finalStatus === 'online');
     updateUserDirectoryStatus(username, finalStatus, finalLastSeen);
 }
 
@@ -5674,7 +5659,7 @@ async function updateAllMessagesFromUser(username, status, lastSeen) {
             finalStatus = userData.status; finalLastSeen = userData.last_seen;
         }
     }
-    applyMessageStatus(username, finalStatus === 'online', finalLastSeen);
+    applyMessageStatusDot(username, finalStatus === 'online');
 }
 
 function createMessageElement(text, sender, repliedTo = null, username = '', messageId = null, status = 'offline', lastSeen = null, image_url = null, replyImageUrl = null, messageTimestamp = null) {
@@ -5690,27 +5675,16 @@ function createMessageElement(text, sender, repliedTo = null, username = '', mes
         const usernameDiv = document.createElement('div'); usernameDiv.className = 'username';
         usernameDiv.onclick = (e) => { e.stopPropagation(); showUserProfile(username); };
         usernameDiv.appendChild(document.createTextNode(username + ' '));
-
-        // Status dot (green if online, grey if offline)
-        const dot = document.createElement('span');
-        dot.className = status === 'online' ? 'user-status-indicator online' : 'user-status-indicator offline';
-        dot.title = status === 'online' ? 'Online' : 'Offline';
-        usernameDiv.appendChild(dot);
-
-        // Sent time (always shown)
+        if (status === 'online') {
+            const statusIndicator = document.createElement('span');
+            statusIndicator.className = 'user-status-indicator online';
+            statusIndicator.title = 'Online';
+            usernameDiv.appendChild(statusIndicator);
+        }
         const sentTimeText = document.createElement('span');
         sentTimeText.className = 'message-time-text';
         sentTimeText.textContent = ` • ${formatMessageTime(messageTimestamp || Date.now())}`;
         usernameDiv.appendChild(sentTimeText);
-
-        // Last seen (only when offline)
-        if (status !== 'online' && lastSeen) {
-            const lastSeenText = document.createElement('span');
-            lastSeenText.className = 'last-seen-text';
-            lastSeenText.textContent = ` • last seen ${formatLastSeen(lastSeen)}`;
-            usernameDiv.appendChild(lastSeenText);
-        }
-
         messageBody.appendChild(usernameDiv);
         const contentDiv = document.createElement('div'); contentDiv.className = 'content';
         if (repliedTo) {
@@ -5746,7 +5720,7 @@ function createMessageElement(text, sender, repliedTo = null, username = '', mes
 function displayMessage(text, sender, repliedTo = null, username = '', messageId = null, isNew = true, status = 'offline', lastSeen = null, image_url = null, replyImageUrl = null, messageTimestamp = null) {
     if (!elements.chatContainer) return;
     const existingMessage = document.querySelector(`[data-id="${messageId}"]`);
-    if (existingMessage) { if (sender === 'received') updateUserStatusIndicator(username, status, lastSeen); return; }
+    if (existingMessage) { updateUserStatusIndicator(username, status, lastSeen); return; }
     const messageDiv = createMessageElement(text, sender, repliedTo, username, messageId, status, lastSeen, image_url, replyImageUrl, messageTimestamp);
     addMessageTouchListeners(messageDiv); elements.chatContainer.appendChild(messageDiv);
     if (isNew && isAtBottom) requestAnimationFrame(() => { elements.chatContainer.scrollTop = elements.chatContainer.scrollHeight; });
@@ -5796,6 +5770,8 @@ async function loadAllUsers() {
 async function updateAllUsersStatus() {
     const promises = allUsersList.map(async (user) => {
         const lastSeenData = await fetchUserLastSeen(user.username);
+        const now = new Date(), lastSeen = new Date(lastSeenData.last_seen || user.last_login);
+        const diffMinutes = (now - lastSeen) / (1000 * 60);
         user.status = lastSeenData.status === 'online' ? 'online' : 'offline';
         user.last_seen = lastSeenData.last_seen || user.last_login;
         if (!profileCache[user.username]) profileCache[user.username] = { username: user.username, firstname: user.firstname || '', lastname: user.lastname || '', bio: user.bio || '', age: user.age || '', gender: user.gender || '', location: user.location || '', interests: user.interests || '', avatar: user.avatar || `https://i.pravatar.cc/150?u=${user.username}`, display_name: user.display_name || user.username, status: user.status, created_at: user.created_at || new Date().toISOString(), last_active: user.last_seen || new Date().toISOString(), message_count: user.message_count || 0, post_count: user.post_count || 0 };
@@ -5849,8 +5825,8 @@ function showContainer(containerId) {
         if (containerId === 'checkers') { const createBtn = document.getElementById('createRoomBtn'), joinBtn = document.getElementById('joinRoomBtn'), shareBtn = document.getElementById('shareCodeBtn'), restartBtn = document.getElementById('restartGameBtn'); if (createBtn && joinBtn && restartBtn) { if (!window.checkersInitialized) { initCheckers(); window.checkersInitialized = true; } if (gameRoomCode) fetchAndRenderGame(gameRoomCode); else { renderBoard(null, null, null, null, null); if (shareBtn) shareBtn.style.display = 'none'; } } }
     }
     const overlay = document.getElementById('overlay'); if (overlay) overlay.style.display = ['chat', 'private-ai', 'private-messages', 'posts', 'all-users', 'checkers'].includes(containerId) ? 'none' : 'block';
-    if (containerId === 'chat') { setTimeout(() => { initializeButtons(); setTimeout(() => { forceScrollToBottom('chat-container'); updateScrollState(); }, 200); }, 100); if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'flex'; updateScrollState(); } if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } }
-    else if (containerId === 'private-ai') { if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'flex'; handlePrivateScroll(); } if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'none'; scrollToBottomBtn.classList.remove('visible'); } if (privateContainer) { privateContainer.addEventListener('scroll', handlePrivateScroll); setTimeout(handlePrivateScroll, 100); setTimeout(() => forceScrollToBottom('private-ai-container'), 200); } }
+    if (containerId === 'chat') { setTimeout(() => { initializeButtons(); setTimeout(() => { forceScrollToBottom('chat-container'); updateScrollState(); }, 200); }, 100); if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'flex'; updateScrollState(); } if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } } 
+    else if (containerId === 'private-ai') { if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'flex'; handlePrivateScroll(); } if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'none'; scrollToBottomBtn.classList.remove('visible'); } if (privateContainer) { privateContainer.addEventListener('scroll', handlePrivateScroll); setTimeout(handlePrivateScroll, 100); setTimeout(() => forceScrollToBottom('private-ai-container'), 200); } } 
     else { if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'none'; scrollToBottomBtn.classList.remove('visible'); } if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } }
     const dropdown = document.getElementById('dropdown'); if (dropdown) dropdown.style.display = 'none'; const kebabDropdown = document.querySelector('.kebab-dropdown'); if (kebabDropdown) kebabDropdown.classList.remove('active');
 }
@@ -5918,7 +5894,7 @@ async function handleAuth() {
     if (!/^[a-zA-Z0-9_]+$/.test(username)) return showError('Username can only contain letters, numbers, and underscores');
     loader.style.display = 'flex';
     try {
-        if (isLogin) { const response = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) }); const data = await response.json(); if (data.success) { showSuccess('Login successful!'); saveUserSession({ username: data.username, user_id: data.user_id, token: data.token }); setTimeout(() => { loader.style.display = 'none'; document.getElementById('auth-container').style.display = 'none'; initializeMainApp(); }, 500); } else throw new Error(data.error || 'Login failed'); }
+        if (isLogin) { const response = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) }); const data = await response.json(); if (data.success) { showSuccess('Login successful!'); saveUserSession({ username: data.username, user_id: data.user_id, token: data.token }); setTimeout(() => { loader.style.display = 'none'; document.getElementById('auth-container').style.display = 'none'; initializeMainApp(); }, 500); } else throw new Error(data.error || 'Login failed'); } 
         else { const response = await fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) }); const data = await response.json(); if (data.success) { showSuccess('Account created successfully! Please login.'); setTimeout(() => { loader.style.display = 'none'; toggleAuth(); }, 1000); } else throw new Error(data.error || 'Registration failed'); }
     } catch (error) { loader.style.display = 'none'; showError(error.message); }
 }
@@ -5956,8 +5932,8 @@ async function sendPrivateMessage() {
     }
     input.value = ''; autoResize(input); const previewDiv = document.getElementById('private-ai-attachment-preview'); if (previewDiv) previewDiv.style.display = 'none'; clearPrivateReply();
     const attachedImageUrl = privateAIAttachedImageUrl; privateAIAttachedImageUrl = null;
-    try { if (attachedImageUrl) { const prompt = content || "edit this image creatively"; const command = `-sd ${attachedImageUrl} | ${prompt}`; displayPrivateMessage(command, 'sent'); await fetchPrivateAIResponse(command); return; } if (!content) return; displayPrivateMessage(content, 'sent'); await fetchPrivateAIResponse(content); }
-    catch (error) { showError('Could not process your private message.'); }
+    try { if (attachedImageUrl) { const prompt = content || "edit this image creatively"; const command = `-sd ${attachedImageUrl} | ${prompt}`; displayPrivateMessage(command, 'sent'); await fetchPrivateAIResponse(command); return; } if (!content) return; displayPrivateMessage(content, 'sent'); await fetchPrivateAIResponse(content); } 
+    catch (error) { showError('Could not process your private message.'); } 
     finally { setTimeout(() => { const currentText = input.value.trim(); const hasText = currentText.length > 0, hasImage = privateAIAttachedImageUrl !== null; if (sendBtn) { sendBtn.disabled = !(hasText || hasImage); sendBtn.classList.toggle('enabled', hasText || hasImage); } }, 500); }
 }
 
@@ -5980,7 +5956,7 @@ function updateScrollState() {
     if (!elements.chatContainer || !scrollToBottomBtn) return;
     const scrollTop = elements.chatContainer.scrollTop, scrollHeight = elements.chatContainer.scrollHeight, clientHeight = elements.chatContainer.clientHeight;
     const isAtBottomNow = Math.abs(scrollHeight - scrollTop - clientHeight) <= 50;
-    if (!isAtBottomNow) { if (!scrollToBottomBtn.classList.contains('visible')) { scrollToBottomBtn.style.display = 'flex'; requestAnimationFrame(() => { scrollToBottomBtn.classList.add('visible'); }); } if (isAtBottom && !isAtBottomNow) { newMessagesCount++; if (newMessagesCountEl) newMessagesCountEl.textContent = newMessagesCount; } }
+    if (!isAtBottomNow) { if (!scrollToBottomBtn.classList.contains('visible')) { scrollToBottomBtn.style.display = 'flex'; requestAnimationFrame(() => { scrollToBottomBtn.classList.add('visible'); }); } if (isAtBottom && !isAtBottomNow) { newMessagesCount++; if (newMessagesCountEl) newMessagesCountEl.textContent = newMessagesCount; } } 
     else { if (scrollToBottomBtn.classList.contains('visible')) { scrollToBottomBtn.classList.remove('visible'); setTimeout(() => { scrollToBottomBtn.style.display = 'none'; }, 300); } newMessagesCount = 0; if (newMessagesCountEl) newMessagesCountEl.textContent = '0'; }
     isAtBottom = isAtBottomNow;
 }
@@ -6138,6 +6114,7 @@ function displayPrivateUserMessage(text, sender, timestamp, username) {
     setTimeout(() => { messagesContainer.scrollTop = messagesContainer.scrollHeight; }, 10);
 }
 
+// 🔥 FIXED: Set guard key BEFORE optimistic display + fetch so any realtime echo is deduped
 async function sendPrivateMessageToUser() {
     if (!currentPrivateChatUser) { showError('Please select a user to message'); return; }
     const input = document.getElementById('private-message-input'); if (!input) return;
@@ -6146,6 +6123,11 @@ async function sendPrivateMessageToUser() {
     const messageKey = `${currentUser}-${currentPrivateChatUser}-${content}`;
     if (lastSentMessages.private[messageKey] && Date.now() - lastSentMessages.private[messageKey] < 3000) return;
     lastSentMessages.private[messageKey] = Date.now();
+
+    // 🆕 Guard key BEFORE optimistic display + fetch — prevents realtime echo doubling
+    const guardKey = `display-${currentUser}-${currentPrivateChatUser}-${content}-`;
+    lastSentMessages.private[guardKey] = Date.now();
+    setTimeout(() => { delete lastSentMessages.private[guardKey]; }, 10000);
 
     displayPrivateUserMessage(content, 'sent', new Date().toISOString(), currentUser);
     input.value = ''; autoResize(input);
@@ -6165,16 +6147,21 @@ async function sendPrivateMessageToUser() {
         const msgId = savedMsg.id || savedMsg.custom_message_id;
         const displayKey = `display-${currentUser}-${currentPrivateChatUser}-${content}-${msgId || ''}`;
         lastSentMessages.private[displayKey] = Date.now();
-        lastSentMessages.private[`display-${currentUser}-${currentPrivateChatUser}-${content}-`] = Date.now();
         loadPrivateUsers();
     } catch (error) { console.warn('Private message error:', error.message); }
 }
 
+// 🔥 FIXED: Check both messageKey (with id) and guardKey (no id) to prevent double display from realtime echo
 function handleNewPrivateMessage(message) {
     const currentUser = currentUserSession?.username;
     if (message.sender_username === currentUser || message.receiver_username === currentUser) {
         const messageKey = `display-${message.sender_username}-${message.receiver_username}-${message.content}-${message.id || ''}`;
-        if (lastSentMessages.private[messageKey]) return; lastSentMessages.private[messageKey] = Date.now();
+        const guardKey = `display-${message.sender_username}-${message.receiver_username}-${message.content}-`;
+        if (lastSentMessages.private[messageKey] || lastSentMessages.private[guardKey]) {
+            lastSentMessages.private[messageKey] = Date.now();
+            return;
+        }
+        lastSentMessages.private[messageKey] = Date.now();
         if (currentPrivateChatUser && (currentPrivateChatUser === message.sender_username || currentPrivateChatUser === message.receiver_username)) { displayPrivateUserMessage(message.content, message.sender_username === currentUser ? 'sent' : 'received', message.created_at, message.sender_username); if (message.receiver_username === currentUser) markMessagesAsRead(message.sender_username); }
         loadPrivateUsers();
         if (message.sender_username !== currentUser && (!currentPrivateChatUser || currentPrivateChatUser !== message.sender_username)) showPrivateMessageNotification(message);
@@ -6279,6 +6266,7 @@ async function loadMessages() {
     } catch (error) { const chatContainer = document.getElementById('chat-container'); if (chatContainer && chatContainer.querySelector('.chat-loading')) chatContainer.innerHTML = `<div class="no-messages" style="text-align:center;color:#e53e3e;padding:40px 20px;"><p>Failed to load messages. Please check your connection.</p><button onclick="loadMessages()" style="margin-top:10px;padding:8px 15px;background:#4267B2;color:white;border:none;border-radius:5px;cursor:pointer;">Retry</button></div>`; if (socket && socket.connected) socket.emit('request-messages'); } finally { isLoadingMessages = false; }
 }
 
+// 🔥 Merge fresh knownUserLastSeen users so ALL active users appear in Online Users panel
 function updateOnlineUsersList(onlineUsersFromBackend) {
     const now = Date.now();
     let finalList = Array.from(new Set(onlineUsersFromBackend || []));
@@ -6294,7 +6282,9 @@ function updateOnlineUsersList(onlineUsersFromBackend) {
     Object.entries(knownUserLastSeen).forEach(([uname, ts]) => {
         if (!ts) return;
         const ageMs = now - new Date(ts).getTime();
-        if (ageMs < ONLINE_THRESHOLD_MS && !finalList.includes(uname)) finalList.push(uname);
+        if (ageMs < ONLINE_THRESHOLD_MS && !finalList.includes(uname)) {
+            finalList.push(uname);
+        }
     });
 
     finalList = finalList.filter(u => {
@@ -6309,6 +6299,12 @@ function updateOnlineUsersList(onlineUsersFromBackend) {
     onlineUsers = finalList;
     updateSingleOnlineList('online-users-list', 'online-count', finalList);
     updateSingleOnlineList('private-online-users-list', 'private-online-count', finalList);
+
+    document.querySelectorAll('#chat-container .message[data-username]').forEach(msgEl => {
+        const uname = msgEl.dataset.username;
+        if (!uname || (currentUsername && uname === currentUsername)) return;
+        applyMessageStatusDot(uname, finalList.includes(uname));
+    });
 }
 
 async function updateSingleOnlineList(listElementId, countElementId, onlineUsers) {
@@ -6401,6 +6397,37 @@ function setupPrivateMessageInputHandlers() {
     finalSendButton.disabled = true; finalSendButton.classList.remove('enabled');
 }
 
+// 🔥 FIXED: Private AI input handlers — button now turns blue when typing
+function setupPrivateAIInputHandlers() {
+    const input = document.getElementById('private-user-input');
+    const sendBtn = document.getElementById('private-send-button');
+    if (!input || !sendBtn) return;
+    if (input.dataset.privateAIHandlersAttached === 'true') {
+        updatePrivateSendButtonState();
+        return;
+    }
+    input.dataset.privateAIHandlersAttached = 'true';
+
+    input.addEventListener('input', () => {
+        autoResize(input);
+        updatePrivateSendButtonState();
+    });
+
+    input.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            sendPrivateMessage();
+        }
+    });
+
+    sendBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        sendPrivateMessage();
+    });
+
+    updatePrivateSendButtonState();
+}
+
 let gameRoomCode = null, currentBoard = null, gameCurrentTurn = null, gameWinner = null, yourRole = null, selectedPiece = null, validMovesList = [], lastMove = null;
 function getPieceSymbol(piece) { if (piece === 1) return '⚪'; if (piece === 2) return '⚫'; if (piece === 3 || piece === 4) return '👑'; return ''; }
 function isKingPiece(piece) { return piece === 3 || piece === 4; }
@@ -6461,7 +6488,6 @@ function initSupabaseRealtime() {
                     const status = (lastActive && (Date.now() - new Date(lastActive).getTime()) < ONLINE_THRESHOLD_MS) ? 'online' : 'offline';
                     try { updateUserStatusIndicator(payload.new.username, status, lastActive); } catch (e) {}
                     try { updateAllMessagesFromUser(payload.new.username, status, lastActive); } catch (e) {}
-                    updateOnlineUsersList(onlineUsers);
                     fetchOnlineUsers();
                 }
             });
@@ -6531,7 +6557,7 @@ function handleRealtimeUserStatus(data) {
     }
     if (data.username && data.status) {
         if (data.status === 'online') knownUserLastSeen[data.username] = data.lastSeen || new Date().toISOString();
-        else if (data.status === 'offline') { delete knownUserLastSeen[data.username]; }
+        else if (data.status === 'offline') delete knownUserLastSeen[data.username];
         try { updateAllMessagesFromUser(data.username, data.status, data.lastSeen); } catch (e) {}
         try { updateUserStatusIndicator(data.username, data.status, data.lastSeen); } catch (e) {}
         updateOnlineUsersList(onlineUsers);
@@ -6539,14 +6565,12 @@ function handleRealtimeUserStatus(data) {
 }
 function cleanupSupabaseRealtime() { try { if (supabasePublicChannel && supabaseClient) supabaseClient.removeChannel(supabasePublicChannel); } catch (e) {} try { if (supabasePrivateChannel && supabaseClient) supabaseClient.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePublicChannel = null; supabasePrivateChannel = null; supabaseRealtimeInitializedForUser = null; if (window.realtimeFallbackInterval) clearInterval(window.realtimeFallbackInterval); }
 
-// 🔥 Robust online fetch — directly queries Supabase AND backend in parallel, uses whichever returns data
+// 🔥 Query Supabase directly for active user_profiles so presence works even if backend endpoint is stale
 async function fetchOnlineUsers() {
     const nowIso = new Date().toISOString();
     const client = ensureSupabaseClient();
-
-    // Source 1: Direct Supabase query
-    if (client) {
-        try {
+    try {
+        if (client) {
             const threshold = new Date(Date.now() - ONLINE_THRESHOLD_MS).toISOString();
             const { data, error } = await client
                 .from('user_profiles')
@@ -6554,46 +6578,28 @@ async function fetchOnlineUsers() {
                 .gte('last_active', threshold);
             if (!error && Array.isArray(data)) {
                 data.forEach(p => {
-                    if (p.username && p.last_active) {
-                        knownUserLastSeen[p.username] = p.last_active;
-                    }
+                    if (p.username && p.last_active) knownUserLastSeen[p.username] = p.last_active;
                 });
             }
-        } catch (e) { console.warn('[ONLINE] direct query failed:', e.message); }
-    }
+        }
+    } catch (e) { console.warn('Direct online query failed:', e.message); }
 
-    // Source 2: Backend API
     try {
         let response = await fetch('/api/presence/online', { cache: 'no-store' });
         if (!response.ok) response = await fetch('/online-users', { cache: 'no-store' });
         if (response.ok) {
             const data = await response.json();
-            const users = Array.isArray(data) ? data : (data && Array.isArray(data.onlineUsers) ? data.onlineUsers : []);
-            users.forEach(u => {
-                if (typeof u === 'string') {
-                    knownUserLastSeen[u] = nowIso;
-                } else if (u && u.username) {
-                    knownUserLastSeen[u.username] = u.last_active || nowIso;
-                }
-            });
+            const users = Array.isArray(data) ? data : (data && Array.isArray(data.onlineUsers) ? data.onlineUsers : null);
+            if (Array.isArray(users)) {
+                users.forEach(u => {
+                    if (typeof u === 'string') knownUserLastSeen[u] = nowIso;
+                    else if (u && u.username) knownUserLastSeen[u.username] = u.last_active || nowIso;
+                });
+            }
         }
     } catch (error) { console.warn('⚠️ Failed to fetch online users:', error.message); }
 
-    // Build list from all fresh known timestamps
-    const now = Date.now();
-    const freshList = [];
-    if (!freshList.includes('AI')) freshList.push('AI');
-    if (!freshList.includes('Bot')) freshList.push('Bot');
-    Object.entries(knownUserLastSeen).forEach(([uname, ts]) => {
-        if (!ts) return;
-        const age = now - new Date(ts).getTime();
-        if (age < ONLINE_THRESHOLD_MS && !freshList.includes(uname)) freshList.push(uname);
-    });
-    const me = currentUserSession?.username;
-    if (me && !freshList.includes(me)) freshList.push(me);
-
-    onlineUsers = freshList;
-    updateOnlineUsersList(freshList);
+    updateOnlineUsersList(onlineUsers);
 }
 
 let isAppInitialized = false;
@@ -6601,67 +6607,62 @@ let isAppInitialized = false;
 function initializeMainApp() {
     if (isAppInitialized) return;
     isAppInitialized = true;
-
+    
     const welcomeScreen = document.getElementById('welcome-screen'); if (welcomeScreen) { welcomeScreen.style.opacity = '0'; welcomeScreen.style.display = 'none'; }
     const authContainer = document.getElementById('auth-container'); if (authContainer) authContainer.style.display = 'none';
     const loader = document.getElementById('loader'); if (loader) loader.style.display = 'none';
-
+    
     const menu = document.querySelector('.menu'); if (menu) menu.style.display = 'flex';
     const newsToggle = document.querySelector('.news-toggle'); if (newsToggle) newsToggle.style.display = 'block';
-
+    
     initializeButtons();
     showContainer('chat');
-
+    
     const chatContainer = document.getElementById('chat-container'); if (chatContainer) chatContainer.innerHTML = `<div class="chat-loading" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:#65676b;padding:20px;"><div class="spinner" style="width:30px;height:30px;border:3px solid #f3f3f3;border-top:3px solid #4267B2;border-radius:50%;animation:spin 1s linear infinite;margin-bottom:15px;"></div><p>Loading messages...</p></div>`;
     const chatElement = document.getElementById('chat'); if (chatElement) { chatElement.style.display = 'block'; const chatInput = chatElement.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; }
-
+    
     try { updateProfileSection(); } catch (e) {}
     try { loadProfile(); } catch (e) {}
     try { initializeChat(); } catch (e) {}
     try { initSocket(); } catch (e) {}
     try { setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); } catch (e) {}
+    try { setupPrivateAIInputHandlers(); } catch (e) {}
+    
+    setTimeout(() => { try { initSupabaseRealtime(); } catch (e) {} }, 300);
 
-    // 🔥 Publish presence IMMEDIATELY on init (no message needed)
+    publishPresence();
+    setTimeout(fetchOnlineUsers, 200);
+    
     const myUsername = currentUserSession?.username;
     if (myUsername) {
         knownUserLastSeen[myUsername] = new Date().toISOString();
         updateOnlineUsersList(onlineUsers);
     }
-    publishPresence();
-    setTimeout(publishPresence, 500);
-    setTimeout(publishPresence, 2000);
-
-    setTimeout(() => { try { initSupabaseRealtime(); } catch (e) {} }, 300);
-    setTimeout(fetchOnlineUsers, 800);
-
-    // 🔥 Refresh online users every 5s (was 10s)
+    
     if (window.onlineUsersInterval) clearInterval(window.onlineUsersInterval);
     window.onlineUsersInterval = setInterval(async () => {
-        try {
-            await fetchOnlineUsers();
-            const messageUsernames = new Set();
-            document.querySelectorAll('#chat-container .message[data-username]').forEach(el => {
-                if (el.dataset.username && el.dataset.username !== currentUserSession?.username) messageUsernames.add(el.dataset.username);
-            });
-            await Promise.all(Array.from(messageUsernames).slice(0, 20).map(u => updateUserStatusIndicator(u)));
-        } catch (e) {}
-    }, 5000);
-
-    // 🔥 Heartbeat every 15s keeps us marked online
+        fetchOnlineUsers();
+        const messageUsernames = new Set();
+        document.querySelectorAll('#chat-container .message[data-username]').forEach(el => {
+            if (el.dataset.username && el.dataset.username !== currentUserSession?.username) messageUsernames.add(el.dataset.username);
+        });
+        await Promise.all(Array.from(messageUsernames).slice(0, 20).map(u => updateUserStatusIndicator(u)));
+        updateOnlineUsersList(onlineUsers);
+    }, 10000);
+    
     if (window.heartbeatInterval) clearInterval(window.heartbeatInterval);
     window.heartbeatInterval = setInterval(() => {
         publishPresence();
     }, 15000);
-
+    
     try { document.addEventListener('visibilitychange', handleVisibilityChange); } catch (e) {}
     try { window.addEventListener('beforeunload', handleBeforeUnload); } catch (e) {}
     try { window.addEventListener('pagehide', handlePageHide); } catch (e) {}
-    try { window.addEventListener('focus', () => { publishPresence(); fetchOnlineUsers(); }); } catch (e) {}
-
+    
     if (hasVerifiedCode()) enableSQLEditorAccess();
     if (pendingPostId) { setTimeout(() => { pendingPostId = null; }, 3000); }
     showSuccess(`Welcome back, ${currentUserSession?.username || 'User'}!`);
-
+    
     const adminClearAll = document.getElementById('admin-clear-all'); if (adminClearAll && currentUserSession?.username === 'Admin0') adminClearAll.style.display = 'block';
 }
 
@@ -6680,14 +6681,14 @@ document.addEventListener('DOMContentLoaded', async function() {
     if (document.getElementById("year")) document.getElementById("year").textContent = new Date().getFullYear();
     setupPasswordToggle(); initializeOAuth();
     if ('Notification' in window) Notification.requestPermission();
-
+    
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.has('token') && urlParams.has('username')) { try { await handleOAuthCallback(); } catch (error) { document.getElementById('welcome-screen').style.display = 'none'; document.getElementById('auth-container').style.display = 'flex'; } return; }
-
+    
     const autoLoginSuccess = await attemptAutoLogin();
-    if (autoLoginSuccess) { const ws = document.getElementById('welcome-screen'); if (ws) ws.style.display = 'none'; const storedPostId = sessionStorage.getItem('pendingPostId'); if (storedPostId) { pendingPostId = storedPostId; sessionStorage.removeItem('pendingPostId'); } initializeMainApp(); }
+    if (autoLoginSuccess) { const ws = document.getElementById('welcome-screen'); if (ws) ws.style.display = 'none'; const storedPostId = sessionStorage.getItem('pendingPostId'); if (storedPostId) { pendingPostId = storedPostId; sessionStorage.removeItem('pendingPostId'); } initializeMainApp(); } 
     else { animateWelcomeText(); }
-
+    
     initializeButtons(); initializeOnlinePanelToggle(); loadUserPanelPreference();
     if (urlParams.has('post')) { pendingPostId = urlParams.get('post'); sessionStorage.setItem('pendingPostId', pendingPostId); }
 });
