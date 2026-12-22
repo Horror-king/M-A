@@ -5357,7 +5357,6 @@ if (typeof io === 'undefined') {
     window.io = function() { return { on: function() {}, emit: function() {}, connected: false, disconnect: function() {} }; };
 }
 
-// ===== FIX: Inject CSS so bubbles stay compact and time/dot render cleanly =====
 (function injectFixStyles() {
     if (document.getElementById('fix-styles-v3')) return;
     const style = document.createElement('style');
@@ -5415,11 +5414,11 @@ if (typeof io === 'undefined') {
     (document.head || document.documentElement).appendChild(style);
 })();
 
-// ===== Shared Supabase & presence config =====
 const SUPABASE_URL = 'https://rqissetffrnkfzfgsngm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJxaXNzZXRmZnJua2Z6ZmdzbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkxNzU2NzIsImV4cCI6MjA3NDc1MTY3Mn0.6tCuI4yhn3EXlua9na4kkgMqX6PL00GxjEuYQG2bTg';
 
-const ONLINE_THRESHOLD_MS = 60 * 1000;
+// 🔥 5 minutes online before offline
+const ONLINE_THRESHOLD_MS = 5 * 60 * 1000;
 const knownUserLastSeen = {};
 
 let supabaseClient = null, supabasePublicChannel = null, supabasePrivateChannel = null, supabaseRealtimeInitializedForUser = null;
@@ -5436,6 +5435,7 @@ function ensureSupabaseClient() {
     return supabaseClient;
 }
 
+// 🔥 Publish presence immediately — no message needed to appear online
 async function publishPresence() {
     const username = currentUserSession?.username;
     if (!username) return;
@@ -5450,7 +5450,7 @@ async function publishPresence() {
                 { onConflict: 'username' }
             );
         }
-    } catch (e) { /* ignore direct DB errors */ }
+    } catch (e) {}
 
     try {
         if (supabasePublicChannel) {
@@ -5460,7 +5460,7 @@ async function publishPresence() {
                 payload: { username, status: 'online', last_active: now }
             });
         }
-    } catch (e) { /* channel may not be subscribed yet */ }
+    } catch (e) {}
 
     try {
         fetch('/api/presence/heartbeat', {
@@ -5470,7 +5470,10 @@ async function publishPresence() {
         }).then(r => r.json()).then(data => {
             if (data && data.success && Array.isArray(data.onlineUsers)) {
                 const ts = new Date().toISOString();
-                data.onlineUsers.forEach(u => { if (u) knownUserLastSeen[u] = ts; });
+                data.onlineUsers.forEach(u => {
+                    const name = typeof u === 'string' ? u : (u && u.username);
+                    if (name && !knownUserLastSeen[name]) knownUserLastSeen[name] = ts;
+                });
             }
         }).catch(() => {});
     } catch (e) {}
@@ -5498,18 +5501,18 @@ async function markOfflineNow() {
             });
         }
     } catch (e) {}
+    updateOnlineUsersList(onlineUsers);
 }
 
 function setupPasswordToggle() {
     const passwordInput = document.getElementById('auth-password');
     const toggleButton = document.getElementById('toggle-password');
     const eyeIcon = toggleButton.querySelector('i');
-    
     if (passwordInput && toggleButton) {
         toggleButton.addEventListener('click', function() {
             const type = passwordInput.getAttribute('type') === 'password' ? 'text' : 'password';
             passwordInput.setAttribute('type', type);
-            if (type === 'text') { eyeIcon.classList.remove('fa-eye'); eyeIcon.classList.add('fa-eye-slash'); toggleButton.title = "Hide password"; } 
+            if (type === 'text') { eyeIcon.classList.remove('fa-eye'); eyeIcon.classList.add('fa-eye-slash'); toggleButton.title = "Hide password"; }
             else { eyeIcon.classList.remove('fa-eye-slash'); eyeIcon.classList.add('fa-eye'); toggleButton.title = "Show password"; }
         });
         passwordInput.addEventListener('keydown', function(e) { if (e.key === 'Enter' && document.activeElement === passwordInput) { e.preventDefault(); toggleButton.click(); } });
@@ -5522,7 +5525,7 @@ async function loginWithFacebook() { try { const authBox = document.querySelecto
 async function handleOAuthCallback() {
     const urlParams = new URLSearchParams(window.location.search); const token = urlParams.get('token'); const username = urlParams.get('username'); const provider = urlParams.get('provider'); const error = urlParams.get('error');
     if (error) { showError(`OAuth login failed: ${decodeURIComponent(error)}`); setTimeout(() => { window.location.href = '/'; }, 3000); return; }
-    if (token && username) { saveUserSession({ username, token, auth_provider: provider || 'google' }); const welcomeScreen = document.getElementById('welcome-screen'); if (welcomeScreen) welcomeScreen.style.display = 'none'; const storedPostId = sessionStorage.getItem('pendingPostId'); if (storedPostId) { pendingPostId = storedPostId; sessionStorage.removeItem('pendingPostId'); } showSuccess(`Welcome, ${username}! You've successfully logged in with ${provider}.`); initializeMainApp(); window.history.replaceState({}, document.title, '/'); return; }
+    if (token && username) { saveUserSession({ username, token, auth_provider: provider || 'google' }); publishPresence(); const welcomeScreen = document.getElementById('welcome-screen'); if (welcomeScreen) welcomeScreen.style.display = 'none'; const storedPostId = sessionStorage.getItem('pendingPostId'); if (storedPostId) { pendingPostId = storedPostId; sessionStorage.removeItem('pendingPostId'); } showSuccess(`Welcome, ${username}! You've successfully logged in with ${provider}.`); initializeMainApp(); window.history.replaceState({}, document.title, '/'); return; }
 }
 async function initializeOAuth() {
     try {
@@ -5595,7 +5598,6 @@ async function fetchUserLastSeen(username) {
     } catch (error) { return { status: 'offline', last_seen: null }; }
 }
 
-// 🔥 FIXED: Apply green dot when online; add "last seen X ago" text when offline (keeps sent time untouched)
 function applyMessageStatusDot(username, isOnline, lastSeen = null) {
     document.querySelectorAll(`.message[data-username="${username}"]`).forEach(msgEl => {
         if (lastSeen) msgEl.dataset.lastSeen = lastSeen;
@@ -5625,7 +5627,6 @@ function applyMessageStatusDot(username, isOnline, lastSeen = null) {
 async function updateUserStatusIndicator(username, status, lastSeen = null) {
     if (!username) return;
     let finalStatus = status, finalLastSeen = lastSeen;
-
     if ((!finalStatus || finalStatus === 'offline')) {
         const known = knownUserLastSeen[username];
         if (known) {
@@ -5638,7 +5639,6 @@ async function updateUserStatusIndicator(username, status, lastSeen = null) {
         finalStatus = userData.status;
         finalLastSeen = userData.last_seen || knownUserLastSeen[username] || finalLastSeen;
     }
-
     applyMessageStatusDot(username, finalStatus === 'online', finalLastSeen);
     updateUserDirectoryStatus(username, finalStatus, finalLastSeen);
 }
@@ -5685,19 +5685,16 @@ function createMessageElement(text, sender, repliedTo = null, username = '', mes
         const usernameDiv = document.createElement('div'); usernameDiv.className = 'username';
         usernameDiv.onclick = (e) => { e.stopPropagation(); showUserProfile(username); };
         usernameDiv.appendChild(document.createTextNode(username + ' '));
-        // 🔥 Green dot for online users
         if (status === 'online') {
             const statusIndicator = document.createElement('span');
             statusIndicator.className = 'user-status-indicator online';
             statusIndicator.title = 'Online';
             usernameDiv.appendChild(statusIndicator);
         }
-        // 🔥 Sent time always shown
         const sentTimeText = document.createElement('span');
         sentTimeText.className = 'message-time-text';
         sentTimeText.textContent = ` • ${formatMessageTime(messageTimestamp || Date.now())}`;
         usernameDiv.appendChild(sentTimeText);
-        // 🔥 Last seen also shown when offline
         if (status !== 'online' && lastSeen) {
             const lastSeenText = document.createElement('span');
             lastSeenText.className = 'last-seen-text';
@@ -5844,8 +5841,8 @@ function showContainer(containerId) {
         if (containerId === 'checkers') { const createBtn = document.getElementById('createRoomBtn'), joinBtn = document.getElementById('joinRoomBtn'), shareBtn = document.getElementById('shareCodeBtn'), restartBtn = document.getElementById('restartGameBtn'); if (createBtn && joinBtn && restartBtn) { if (!window.checkersInitialized) { initCheckers(); window.checkersInitialized = true; } if (gameRoomCode) fetchAndRenderGame(gameRoomCode); else { renderBoard(null, null, null, null, null); if (shareBtn) shareBtn.style.display = 'none'; } } }
     }
     const overlay = document.getElementById('overlay'); if (overlay) overlay.style.display = ['chat', 'private-ai', 'private-messages', 'posts', 'all-users', 'checkers'].includes(containerId) ? 'none' : 'block';
-    if (containerId === 'chat') { setTimeout(() => { initializeButtons(); setTimeout(() => { forceScrollToBottom('chat-container'); updateScrollState(); }, 200); }, 100); if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'flex'; updateScrollState(); } if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } } 
-    else if (containerId === 'private-ai') { if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'flex'; handlePrivateScroll(); } if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'none'; scrollToBottomBtn.classList.remove('visible'); } if (privateContainer) { privateContainer.addEventListener('scroll', handlePrivateScroll); setTimeout(handlePrivateScroll, 100); setTimeout(() => forceScrollToBottom('private-ai-container'), 200); } } 
+    if (containerId === 'chat') { setTimeout(() => { initializeButtons(); setTimeout(() => { forceScrollToBottom('chat-container'); updateScrollState(); }, 200); }, 100); if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'flex'; updateScrollState(); } if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } }
+    else if (containerId === 'private-ai') { if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'flex'; handlePrivateScroll(); } if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'none'; scrollToBottomBtn.classList.remove('visible'); } if (privateContainer) { privateContainer.addEventListener('scroll', handlePrivateScroll); setTimeout(handlePrivateScroll, 100); setTimeout(() => forceScrollToBottom('private-ai-container'), 200); } }
     else { if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'none'; scrollToBottomBtn.classList.remove('visible'); } if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } }
     const dropdown = document.getElementById('dropdown'); if (dropdown) dropdown.style.display = 'none'; const kebabDropdown = document.querySelector('.kebab-dropdown'); if (kebabDropdown) kebabDropdown.classList.remove('active');
 }
@@ -5913,7 +5910,7 @@ async function handleAuth() {
     if (!/^[a-zA-Z0-9_]+$/.test(username)) return showError('Username can only contain letters, numbers, and underscores');
     loader.style.display = 'flex';
     try {
-        if (isLogin) { const response = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) }); const data = await response.json(); if (data.success) { showSuccess('Login successful!'); saveUserSession({ username: data.username, user_id: data.user_id, token: data.token }); setTimeout(() => { loader.style.display = 'none'; document.getElementById('auth-container').style.display = 'none'; initializeMainApp(); }, 500); } else throw new Error(data.error || 'Login failed'); } 
+        if (isLogin) { const response = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) }); const data = await response.json(); if (data.success) { showSuccess('Login successful!'); saveUserSession({ username: data.username, user_id: data.user_id, token: data.token }); publishPresence(); setTimeout(() => { loader.style.display = 'none'; document.getElementById('auth-container').style.display = 'none'; initializeMainApp(); }, 500); } else throw new Error(data.error || 'Login failed'); }
         else { const response = await fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) }); const data = await response.json(); if (data.success) { showSuccess('Account created successfully! Please login.'); setTimeout(() => { loader.style.display = 'none'; toggleAuth(); }, 1000); } else throw new Error(data.error || 'Registration failed'); }
     } catch (error) { loader.style.display = 'none'; showError(error.message); }
 }
@@ -5925,7 +5922,7 @@ function clearUserSession() { currentUserSession = null; sessionStorage.removeIt
 
 async function attemptAutoLogin() {
     const savedSession = localStorage.getItem('userSession'), savedToken = localStorage.getItem('auth_token'); if (!savedSession || !savedToken) return false;
-    try { const userData = JSON.parse(savedSession); const controller = new AbortController(); const timeoutId = setTimeout(() => controller.abort(), 8000); const response = await fetch('/api/auth/auto-login', { method: 'POST', headers: { 'Authorization': `Bearer ${savedToken}`, 'Content-Type': 'application/json' }, signal: controller.signal }); clearTimeout(timeoutId); const data = await response.json(); if (data.success) { saveUserSession({ ...userData, username: data.username, user_id: data.user_id }); return true; } else { clearUserSession(); return false; } } catch (error) { clearUserSession(); return false; }
+    try { const userData = JSON.parse(savedSession); const controller = new AbortController(); const timeoutId = setTimeout(() => controller.abort(), 8000); const response = await fetch('/api/auth/auto-login', { method: 'POST', headers: { 'Authorization': `Bearer ${savedToken}`, 'Content-Type': 'application/json' }, signal: controller.signal }); clearTimeout(timeoutId); const data = await response.json(); if (data.success) { saveUserSession({ ...userData, username: data.username, user_id: data.user_id }); publishPresence(); return true; } else { clearUserSession(); return false; } } catch (error) { clearUserSession(); return false; }
 }
 
 function showSuccess(message) { elements.successDisplay.textContent = message; elements.successDisplay.style.display = 'block'; setTimeout(() => { elements.successDisplay.style.display = 'none'; }, 3000); }
@@ -5951,8 +5948,8 @@ async function sendPrivateMessage() {
     }
     input.value = ''; autoResize(input); const previewDiv = document.getElementById('private-ai-attachment-preview'); if (previewDiv) previewDiv.style.display = 'none'; clearPrivateReply();
     const attachedImageUrl = privateAIAttachedImageUrl; privateAIAttachedImageUrl = null;
-    try { if (attachedImageUrl) { const prompt = content || "edit this image creatively"; const command = `-sd ${attachedImageUrl} | ${prompt}`; displayPrivateMessage(command, 'sent'); await fetchPrivateAIResponse(command); return; } if (!content) return; displayPrivateMessage(content, 'sent'); await fetchPrivateAIResponse(content); } 
-    catch (error) { showError('Could not process your private message.'); } 
+    try { if (attachedImageUrl) { const prompt = content || "edit this image creatively"; const command = `-sd ${attachedImageUrl} | ${prompt}`; displayPrivateMessage(command, 'sent'); await fetchPrivateAIResponse(command); return; } if (!content) return; displayPrivateMessage(content, 'sent'); await fetchPrivateAIResponse(content); }
+    catch (error) { showError('Could not process your private message.'); }
     finally { setTimeout(() => { const currentText = input.value.trim(); const hasText = currentText.length > 0, hasImage = privateAIAttachedImageUrl !== null; if (sendBtn) { sendBtn.disabled = !(hasText || hasImage); sendBtn.classList.toggle('enabled', hasText || hasImage); } }, 500); }
 }
 
@@ -5975,7 +5972,7 @@ function updateScrollState() {
     if (!elements.chatContainer || !scrollToBottomBtn) return;
     const scrollTop = elements.chatContainer.scrollTop, scrollHeight = elements.chatContainer.scrollHeight, clientHeight = elements.chatContainer.clientHeight;
     const isAtBottomNow = Math.abs(scrollHeight - scrollTop - clientHeight) <= 50;
-    if (!isAtBottomNow) { if (!scrollToBottomBtn.classList.contains('visible')) { scrollToBottomBtn.style.display = 'flex'; requestAnimationFrame(() => { scrollToBottomBtn.classList.add('visible'); }); } if (isAtBottom && !isAtBottomNow) { newMessagesCount++; if (newMessagesCountEl) newMessagesCountEl.textContent = newMessagesCount; } } 
+    if (!isAtBottomNow) { if (!scrollToBottomBtn.classList.contains('visible')) { scrollToBottomBtn.style.display = 'flex'; requestAnimationFrame(() => { scrollToBottomBtn.classList.add('visible'); }); } if (isAtBottom && !isAtBottomNow) { newMessagesCount++; if (newMessagesCountEl) newMessagesCountEl.textContent = newMessagesCount; } }
     else { if (scrollToBottomBtn.classList.contains('visible')) { scrollToBottomBtn.classList.remove('visible'); setTimeout(() => { scrollToBottomBtn.style.display = 'none'; }, 300); } newMessagesCount = 0; if (newMessagesCountEl) newMessagesCountEl.textContent = '0'; }
     isAtBottom = isAtBottomNow;
 }
@@ -6034,7 +6031,45 @@ function clearChat() { const chatContainer = document.getElementById('chat-conta
 function exportChat() { const chatContainer = document.getElementById('chat-container'); if (!chatContainer) return; const messages = chatContainer.innerText, blob = new Blob([messages], { type: 'text/plain' }), url = window.URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'chat-export.txt'; a.click(); window.URL.revokeObjectURL(url); const dropdown = document.querySelector('.kebab-dropdown'); if (dropdown) dropdown.classList.remove('active'); }
 function exportChatPDF() { const chatContainer = document.getElementById('chat-container'); if (!chatContainer) return; const dropdown = document.querySelector('.kebab-dropdown'); if (!dropdown) return; const clone = chatContainer.cloneNode(true); const downloadingAlert = document.createElement('div'); downloadingAlert.id = 'downloading-alert'; downloadingAlert.textContent = 'Preparing download, please wait...'; downloadingAlert.style.cssText = 'position:fixed;top:20px;left:50%;transform:translateX(-50%);padding:10px 20px;background:#333;color:#fff;font-size:16px;border-radius:8px;z-index:9999;'; document.body.appendChild(downloadingAlert); const images = clone.querySelectorAll('img'), promises = []; images.forEach(img => { const promise = new Promise((resolve) => { const canvas = document.createElement('canvas'), context = canvas.getContext('2d'), originalImage = new Image(); originalImage.crossOrigin = 'anonymous'; originalImage.src = img.src; originalImage.onload = () => { try { canvas.width = originalImage.naturalWidth; canvas.height = originalImage.naturalHeight; context.drawImage(originalImage, 0, 0); img.src = canvas.toDataURL('image/png'); } catch (e) {} resolve(); }; originalImage.onerror = () => resolve(); }); promises.push(promise); }); Promise.all(promises).then(() => { const opt = { margin: 10, filename: 'chat-export.pdf', image: { type: 'jpeg', quality: 1 }, html2canvas: { scale: 2, useCORS: true, allowTaint: true, scrollX: 0, scrollY: 0, windowWidth: document.documentElement.scrollWidth, windowHeight: document.documentElement.scrollHeight }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', hotfixes: ['px_scaling'] }, pagebreak: { mode: ['avoid-all', 'css', 'legacy'], before: '.page-break' } }; clone.querySelectorAll('img').forEach(img => { img.style.maxWidth = '100%'; img.style.height = 'auto'; img.style.display = 'block'; }); html2pdf().set(opt).from(clone).save().then(() => downloadingAlert.remove()).catch(() => downloadingAlert.remove()); dropdown.classList.remove('active'); }); }
 function showSettings() { alert('Settings panel coming soon!'); const dropdown = document.querySelector('.kebab-dropdown'); if (dropdown) dropdown.classList.remove('active'); }
-function logout() { isAppInitialized = false; const username = currentUserSession?.username; if (username) { try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} markOfflineNow(); } if (username && socket) { socket.emit('leave-user-room', username); socket.emit('user-offline', username); socket.disconnect(); } if (operaMessenger) operaMessenger.stopPolling(); try { cleanupSupabaseRealtime(); } catch (e) {} if (window.onlineUsersInterval) clearInterval(window.onlineUsersInterval); if (window.heartbeatInterval) clearInterval(window.heartbeatInterval); clearUserSession(); document.removeEventListener('visibilitychange', handleVisibilityChange); window.removeEventListener('beforeunload', handleBeforeUnload); window.removeEventListener('pagehide', handlePageHide); document.querySelectorAll('.main-chat-interface').forEach(container => { container.style.display = 'none'; }); const menu = document.querySelector('.menu'); if (menu) menu.style.display = 'none'; const dropdown = document.getElementById('dropdown'); if (dropdown) dropdown.style.display = 'none'; const kebabDropdown = document.querySelector('.kebab-dropdown'); if (kebabDropdown) kebabDropdown.classList.remove('active'); document.querySelectorAll('.chat-input').forEach(input => { input.style.display = 'none'; }); const newsContainer = document.querySelector('.news-container'); if (newsContainer) newsContainer.style.display = 'none'; const newsToggle = document.querySelector('.news-toggle'); if (newsToggle) newsToggle.style.display = 'none'; document.getElementById('auth-container').style.display = 'flex'; if (scrollToBottomBtn) { scrollToBottomBtn.style.display = 'none'; scrollToBottomBtn.classList.remove('visible'); } if (privateGoTopBtn) { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } isLogin = true; const authTitle = document.getElementById('auth-title'); if (authTitle) authTitle.textContent = 'Login'; const authButton = document.querySelector('.auth-box button'); if (authButton) authButton.textContent = 'Login'; const toggleText = document.getElementById('toggle-text'); if (toggleText) toggleText.textContent = "Don't have an account? "; const toggleLink = document.getElementById('toggle-link'); if (toggleLink) toggleLink.textContent = 'Sign Up'; const profileSection = document.querySelector('.profile-display-section'), divider = document.querySelector('.menu-divider'); if (profileSection) profileSection.remove(); if (divider) divider.remove(); const usernameInput = document.getElementById('auth-username'); if (usernameInput) { usernameInput.classList.remove('username-valid', 'username-invalid'); usernameInput.value = ''; } document.getElementById('auth-password').value = ''; const sqlEditorMenuItem = document.getElementById('sql-editor-menu-item'); if (sqlEditorMenuItem) sqlEditorMenuItem.style.display = 'none'; }
+
+function logout() {
+    isAppInitialized = false;
+    const username = currentUserSession?.username;
+    if (username) {
+        try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {}
+        markOfflineNow();
+    }
+    if (username && socket) { socket.emit('leave-user-room', username); socket.emit('user-offline', username); socket.disconnect(); }
+    if (operaMessenger) operaMessenger.stopPolling();
+    try { cleanupSupabaseRealtime(); } catch (e) {}
+    if (window.onlineUsersInterval) clearInterval(window.onlineUsersInterval);
+    if (window.heartbeatInterval) clearInterval(window.heartbeatInterval);
+    clearUserSession();
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+    window.removeEventListener('beforeunload', handleBeforeUnload);
+    window.removeEventListener('pagehide', handlePageHide);
+    document.querySelectorAll('.main-chat-interface').forEach(container => { container.style.display = 'none'; });
+    const menu = document.querySelector('.menu'); if (menu) menu.style.display = 'none';
+    const dropdown = document.getElementById('dropdown'); if (dropdown) dropdown.style.display = 'none';
+    const kebabDropdown = document.querySelector('.kebab-dropdown'); if (kebabDropdown) kebabDropdown.classList.remove('active');
+    document.querySelectorAll('.chat-input').forEach(input => { input.style.display = 'none'; });
+    const newsContainer = document.querySelector('.news-container'); if (newsContainer) newsContainer.style.display = 'none';
+    const newsToggle = document.querySelector('.news-toggle'); if (newsToggle) newsToggle.style.display = 'none';
+    document.getElementById('auth-container').style.display = 'flex';
+    if (scrollToBottomBtn) { scrollToBottomBtn.style.display = 'none'; scrollToBottomBtn.classList.remove('visible'); }
+    if (privateGoTopBtn) { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); }
+    isLogin = true;
+    const authTitle = document.getElementById('auth-title'); if (authTitle) authTitle.textContent = 'Login';
+    const authButton = document.querySelector('.auth-box button'); if (authButton) authButton.textContent = 'Login';
+    const toggleText = document.getElementById('toggle-text'); if (toggleText) toggleText.textContent = "Don't have an account? ";
+    const toggleLink = document.getElementById('toggle-link'); if (toggleLink) toggleLink.textContent = 'Sign Up';
+    const profileSection = document.querySelector('.profile-display-section'), divider = document.querySelector('.menu-divider');
+    if (profileSection) profileSection.remove(); if (divider) divider.remove();
+    const usernameInput = document.getElementById('auth-username');
+    if (usernameInput) { usernameInput.classList.remove('username-valid', 'username-invalid'); usernameInput.value = ''; }
+    document.getElementById('auth-password').value = '';
+    const sqlEditorMenuItem = document.getElementById('sql-editor-menu-item'); if (sqlEditorMenuItem) sqlEditorMenuItem.style.display = 'none';
+}
 function showNotification(username, message) { if (!notificationPermissionGranted || !('Notification' in window)) return; const notification = new Notification(`${username} says:`, { body: message.length > 50 ? message.substring(0, 50) + '...' : message, icon: 'https://i.pravatar.cc/50?u=' + encodeURIComponent(username) }); notification.onclick = () => { window.focus(); }; }
 
 async function fetchChatResponse(userInput) { try { const PREFIX = '!'; if (userInput.startsWith(PREFIX)) return; await fetch('/api/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: userInput, source: 'main-chat' }) }); } catch (error) {} }
@@ -6065,8 +6100,6 @@ async function attachFile() {
         } catch (err) { showError('Image upload failed: ' + err.message); }
     };
 }
-
-// --- PART 2 CONTINUES ---
 
 function initializePrivateMessaging() { loadPrivateUsers(); setupPrivateMessageInputHandlers(); clearOldMessageTracking(); if (socket) { socket.on('new-private-message', (message) => handleNewPrivateMessage(message)); socket.on('private-typing-indicator', (data) => showPrivateTypingIndicator(data)); } showUsersPanel(); loadUnreadCounts(); }
 function toggleUserPanel() { userPanelVisible = !userPanelVisible; updateUserPanelVisibility(); saveUserPanelPreference(); const kebabDropdown = document.querySelector('.kebab-dropdown'); if (kebabDropdown) kebabDropdown.classList.remove('active'); }
@@ -6315,7 +6348,6 @@ function updateOnlineUsersList(onlineUsersFromBackend) {
     updateSingleOnlineList('online-users-list', 'online-count', finalList);
     updateSingleOnlineList('private-online-users-list', 'private-online-count', finalList);
 
-    // 🔥 Apply status dot + last-seen text per unique username in chat
     const usernamesInChat = new Set();
     document.querySelectorAll('#chat-container .message[data-username]').forEach(msgEl => {
         const uname = msgEl.dataset.username;
@@ -6326,7 +6358,6 @@ function updateOnlineUsersList(onlineUsersFromBackend) {
     });
 }
 
-// 🔥 FIXED: Per-list render version prevents overlapping async renders from doubling users
 const onlineListRenderVersions = {};
 async function updateSingleOnlineList(listElementId, countElementId, onlineUsers) {
     const version = (onlineListRenderVersions[listElementId] || 0) + 1;
@@ -6345,7 +6376,6 @@ async function updateSingleOnlineList(listElementId, countElementId, onlineUsers
         renderedElements.push(userElement);
     }
 
-    // Skip if a newer render started while we were fetching profiles
     if (onlineListRenderVersions[listElementId] !== version) return;
 
     const onlineList = document.getElementById(listElementId);
@@ -6374,8 +6404,10 @@ function handleVisibilityChange() {
         fetchOnlineUsers();
     }
 }
-function handleBeforeUnload() { const username = currentUserSession?.username; if (!username) return; try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} markOfflineNow(); if (socket) socket.emit('user-away', username); }
-function handlePageHide() { const username = currentUserSession?.username; if (!username) return; try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} markOfflineNow(); if (socket) socket.emit('user-away', username); }
+
+// 🔥 Closing tab no longer marks offline instantly — user stays 5 minutes via heartbeat timeout
+function handleBeforeUnload() { /* intentionally empty — stay online until 5 min timeout */ }
+function handlePageHide() { /* intentionally empty — stay online until 5 min timeout */ }
 
 function initializeSQLEditor() { const runSqlBtn = document.getElementById('run-sql'), saveSqlBtn = document.getElementById('save-sql'), clearSqlBtn = document.getElementById('clear-sql'); if (runSqlBtn) runSqlBtn.addEventListener('click', executeSQL); if (saveSqlBtn) saveSqlBtn.addEventListener('click', saveSQLQuery); if (clearSqlBtn) clearSqlBtn.addEventListener('click', clearSQLEditor); loadSavedQueries(); }
 function executeSQL() { const sqlTextarea = document.getElementById('sql-textarea'); if (!sqlTextarea) return; const query = sqlTextarea.value.trim(); if (!query) return showSQLResult('Please enter a SQL query', 'error'); const result = simulateSQLExecution(query); displaySQLResult(result); }
@@ -6442,24 +6474,9 @@ function setupPrivateAIInputHandlers() {
         return;
     }
     input.dataset.privateAIHandlersAttached = 'true';
-
-    input.addEventListener('input', () => {
-        autoResize(input);
-        updatePrivateSendButtonState();
-    });
-
-    input.addEventListener('keypress', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            sendPrivateMessage();
-        }
-    });
-
-    sendBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        sendPrivateMessage();
-    });
-
+    input.addEventListener('input', () => { autoResize(input); updatePrivateSendButtonState(); });
+    input.addEventListener('keypress', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendPrivateMessage(); } });
+    sendBtn.addEventListener('click', (e) => { e.preventDefault(); sendPrivateMessage(); });
     updatePrivateSendButtonState();
 }
 
@@ -6486,7 +6503,7 @@ async function restartGame() { if (!currentUserSession) return showError('You mu
 function initCheckers() { const createBtn = document.getElementById('createRoomBtn'), joinBtn = document.getElementById('joinRoomBtn'), restartBtn = document.getElementById('restartGameBtn'), shareBtn = document.getElementById('shareCodeBtn'); if (createBtn) createBtn.onclick = createRoom; if (joinBtn) joinBtn.onclick = joinRoom; if (restartBtn) restartBtn.onclick = restartGame; if (shareBtn) shareBtn.onclick = copyGameRoomCode; gameRoomCode = null; currentBoard = null; gameCurrentTurn = null; gameWinner = null; yourRole = null; selectedPiece = null; validMovesList = []; renderBoard(null, null, null, null, null); if (shareBtn) shareBtn.style.display = 'none'; if (socket) socket.on('game-update', handleGameUpdate); }
 
 const currentUser = currentUserSession?.username;
-if (currentUser) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); }
+if (currentUser) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); publishPresence(); }
 document.addEventListener('click', function (e) { if (e.target.tagName === 'IMG' && e.target.closest('.message')) openZoom(e.target.src); });
 
 function initSupabaseRealtime() {
@@ -6587,7 +6604,7 @@ function handleRealtimeUserStatus(data) {
     if (Array.isArray(data.onlineUsers)) {
         const now = new Date().toISOString();
         const unique = Array.from(new Set(data.onlineUsers));
-        unique.forEach(u => { knownUserLastSeen[u] = now; });
+        unique.forEach(u => { if (!knownUserLastSeen[u]) knownUserLastSeen[u] = now; });
         updateOnlineUsersList(unique);
     }
     if (data.username && data.status) {
@@ -6626,8 +6643,9 @@ async function fetchOnlineUsers() {
             const users = Array.isArray(data) ? data : (data && Array.isArray(data.onlineUsers) ? data.onlineUsers : null);
             if (Array.isArray(users)) {
                 users.forEach(u => {
-                    if (typeof u === 'string') knownUserLastSeen[u] = nowIso;
-                    else if (u && u.username) knownUserLastSeen[u.username] = u.last_active || nowIso;
+                    const name = typeof u === 'string' ? u : (u && u.username);
+                    if (!name) return;
+                    if (!knownUserLastSeen[name]) knownUserLastSeen[name] = nowIso;
                 });
             }
         }
@@ -6641,38 +6659,38 @@ let isAppInitialized = false;
 function initializeMainApp() {
     if (isAppInitialized) return;
     isAppInitialized = true;
-    
+
     const welcomeScreen = document.getElementById('welcome-screen'); if (welcomeScreen) { welcomeScreen.style.opacity = '0'; welcomeScreen.style.display = 'none'; }
     const authContainer = document.getElementById('auth-container'); if (authContainer) authContainer.style.display = 'none';
     const loader = document.getElementById('loader'); if (loader) loader.style.display = 'none';
-    
+
     const menu = document.querySelector('.menu'); if (menu) menu.style.display = 'flex';
     const newsToggle = document.querySelector('.news-toggle'); if (newsToggle) newsToggle.style.display = 'block';
-    
+
     initializeButtons();
     showContainer('chat');
-    
+
     const chatContainer = document.getElementById('chat-container'); if (chatContainer) chatContainer.innerHTML = `<div class="chat-loading" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:#65676b;padding:20px;"><div class="spinner" style="width:30px;height:30px;border:3px solid #f3f3f3;border-top:3px solid #4267B2;border-radius:50%;animation:spin 1s linear infinite;margin-bottom:15px;"></div><p>Loading messages...</p></div>`;
     const chatElement = document.getElementById('chat'); if (chatElement) { chatElement.style.display = 'block'; const chatInput = chatElement.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; }
-    
+
     try { updateProfileSection(); } catch (e) {}
     try { loadProfile(); } catch (e) {}
     try { initializeChat(); } catch (e) {}
     try { initSocket(); } catch (e) {}
     try { setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); } catch (e) {}
     try { setupPrivateAIInputHandlers(); } catch (e) {}
-    
+
     setTimeout(() => { try { initSupabaseRealtime(); } catch (e) {} }, 300);
 
     publishPresence();
     setTimeout(fetchOnlineUsers, 200);
-    
+
     const myUsername = currentUserSession?.username;
     if (myUsername) {
         knownUserLastSeen[myUsername] = new Date().toISOString();
         updateOnlineUsersList(onlineUsers);
     }
-    
+
     if (window.onlineUsersInterval) clearInterval(window.onlineUsersInterval);
     window.onlineUsersInterval = setInterval(async () => {
         fetchOnlineUsers();
@@ -6682,21 +6700,21 @@ function initializeMainApp() {
         });
         await Promise.all(Array.from(messageUsernames).slice(0, 20).map(u => updateUserStatusIndicator(u)));
         updateOnlineUsersList(onlineUsers);
-    }, 10000);
-    
+    }, 5000);
+
     if (window.heartbeatInterval) clearInterval(window.heartbeatInterval);
     window.heartbeatInterval = setInterval(() => {
         publishPresence();
     }, 15000);
-    
+
     try { document.addEventListener('visibilitychange', handleVisibilityChange); } catch (e) {}
     try { window.addEventListener('beforeunload', handleBeforeUnload); } catch (e) {}
     try { window.addEventListener('pagehide', handlePageHide); } catch (e) {}
-    
+
     if (hasVerifiedCode()) enableSQLEditorAccess();
     if (pendingPostId) { setTimeout(() => { pendingPostId = null; }, 3000); }
     showSuccess(`Welcome back, ${currentUserSession?.username || 'User'}!`);
-    
+
     const adminClearAll = document.getElementById('admin-clear-all'); if (adminClearAll && currentUserSession?.username === 'Admin0') adminClearAll.style.display = 'block';
 }
 
@@ -6715,14 +6733,14 @@ document.addEventListener('DOMContentLoaded', async function() {
     if (document.getElementById("year")) document.getElementById("year").textContent = new Date().getFullYear();
     setupPasswordToggle(); initializeOAuth();
     if ('Notification' in window) Notification.requestPermission();
-    
+
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.has('token') && urlParams.has('username')) { try { await handleOAuthCallback(); } catch (error) { document.getElementById('welcome-screen').style.display = 'none'; document.getElementById('auth-container').style.display = 'flex'; } return; }
-    
+
     const autoLoginSuccess = await attemptAutoLogin();
-    if (autoLoginSuccess) { const ws = document.getElementById('welcome-screen'); if (ws) ws.style.display = 'none'; const storedPostId = sessionStorage.getItem('pendingPostId'); if (storedPostId) { pendingPostId = storedPostId; sessionStorage.removeItem('pendingPostId'); } initializeMainApp(); } 
+    if (autoLoginSuccess) { const ws = document.getElementById('welcome-screen'); if (ws) ws.style.display = 'none'; const storedPostId = sessionStorage.getItem('pendingPostId'); if (storedPostId) { pendingPostId = storedPostId; sessionStorage.removeItem('pendingPostId'); } initializeMainApp(); }
     else { animateWelcomeText(); }
-    
+
     initializeButtons(); initializeOnlinePanelToggle(); loadUserPanelPreference();
     if (urlParams.has('post')) { pendingPostId = urlParams.get('post'); sessionStorage.setItem('pendingPostId', pendingPostId); }
 });
