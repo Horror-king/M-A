@@ -1,4 +1,3 @@
-// --- CUT HERE ---
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5597,10 +5596,15 @@ async function fetchUserLastSeen(username) {
     } catch (error) { return { status: 'offline', last_seen: null }; }
 }
 
-// 🔥 Update message username dots only (green dot if online; no offline dot; no last-seen text)
-function applyMessageStatusDot(username, isOnline) {
+// 🔥 FIX: Update message username dots (green dot if online; last-seen text if offline)
+// - Adds optional `lastSeen` param so callers can pass the fresh value.
+// - Removes any stale .last-seen-text before applying new state.
+// - Falls back to knownUserLastSeen[username] if no explicit value given.
+function applyMessageStatusDot(username, isOnline, lastSeen = null) {
+    const resolvedLastSeen = lastSeen || knownUserLastSeen[username] || null;
     document.querySelectorAll(`.message[data-username="${username}"] .username`).forEach(usernameDiv => {
         usernameDiv.querySelectorAll('.user-status-indicator').forEach(el => el.remove());
+        usernameDiv.querySelectorAll('.last-seen-text').forEach(el => el.remove());
         if (isOnline) {
             const dot = document.createElement('span');
             dot.className = 'user-status-indicator online';
@@ -5608,6 +5612,11 @@ function applyMessageStatusDot(username, isOnline) {
             const timeEl = usernameDiv.querySelector('.message-time-text');
             if (timeEl) usernameDiv.insertBefore(dot, timeEl);
             else usernameDiv.appendChild(dot);
+        } else if (resolvedLastSeen) {
+            const lsEl = document.createElement('span');
+            lsEl.className = 'last-seen-text';
+            lsEl.textContent = ` • Last seen ${formatLastSeen(resolvedLastSeen)}`;
+            usernameDiv.appendChild(lsEl);
         }
     });
 }
@@ -5629,7 +5638,8 @@ async function updateUserStatusIndicator(username, status, lastSeen = null) {
         finalLastSeen = userData.last_seen;
     }
 
-    applyMessageStatusDot(username, finalStatus === 'online');
+    // 🔥 FIX: pass finalLastSeen so offline users get "Last seen X ago"
+    applyMessageStatusDot(username, finalStatus === 'online', finalLastSeen);
     updateUserDirectoryStatus(username, finalStatus, finalLastSeen);
 }
 
@@ -5658,7 +5668,8 @@ async function updateAllMessagesFromUser(username, status, lastSeen) {
             finalStatus = userData.status; finalLastSeen = userData.last_seen;
         }
     }
-    applyMessageStatusDot(username, finalStatus === 'online');
+    // 🔥 FIX: pass finalLastSeen so offline users get "Last seen X ago"
+    applyMessageStatusDot(username, finalStatus === 'online', finalLastSeen);
 }
 
 function createMessageElement(text, sender, repliedTo = null, username = '', messageId = null, status = 'offline', lastSeen = null, image_url = null, replyImageUrl = null, messageTimestamp = null) {
@@ -5684,6 +5695,13 @@ function createMessageElement(text, sender, repliedTo = null, username = '', mes
         sentTimeText.className = 'message-time-text';
         sentTimeText.textContent = ` • ${formatMessageTime(messageTimestamp || Date.now())}`;
         usernameDiv.appendChild(sentTimeText);
+        // 🔥 FIX: show "Last seen X ago" for offline users alongside the message time
+        if (status !== 'online' && lastSeen) {
+            const lastSeenText = document.createElement('span');
+            lastSeenText.className = 'last-seen-text';
+            lastSeenText.textContent = ` • Last seen ${formatLastSeen(lastSeen)}`;
+            usernameDiv.appendChild(lastSeenText);
+        }
         messageBody.appendChild(usernameDiv);
         const contentDiv = document.createElement('div'); contentDiv.className = 'content';
         if (repliedTo) {
@@ -6046,8 +6064,6 @@ async function attachFile() {
     };
 }
 
-// --- PART 2 CONTINUES ---
-
 function initializePrivateMessaging() { loadPrivateUsers(); setupPrivateMessageInputHandlers(); clearOldMessageTracking(); if (socket) { socket.on('new-private-message', (message) => handleNewPrivateMessage(message)); socket.on('private-typing-indicator', (data) => showPrivateTypingIndicator(data)); } showUsersPanel(); loadUnreadCounts(); }
 function toggleUserPanel() { userPanelVisible = !userPanelVisible; updateUserPanelVisibility(); saveUserPanelPreference(); const kebabDropdown = document.querySelector('.kebab-dropdown'); if (kebabDropdown) kebabDropdown.classList.remove('active'); }
 function updateUserPanelVisibility() { document.querySelectorAll('.online-users-panel').forEach(panel => { panel.style.display = userPanelVisible ? 'block' : 'none'; }); updateUserPanelToggleButton(); }
@@ -6302,19 +6318,36 @@ function updateOnlineUsersList(onlineUsersFromBackend) {
     document.querySelectorAll('#chat-container .message[data-username]').forEach(msgEl => {
         const uname = msgEl.dataset.username;
         if (!uname || (currentUsername && uname === currentUsername)) return;
-        applyMessageStatusDot(uname, finalList.includes(uname));
+        // 🔥 FIX: pass known last_seen so offline messages show "Last seen X ago"
+        applyMessageStatusDot(uname, finalList.includes(uname), knownUserLastSeen[uname] || null);
     });
 }
 
+// 🔥 FIX: Prevent online-user list doubling.
+// Previously the loop `await`ed fetchUserProfileFromServer() *inside* each iteration,
+// so two overlapping updateSingleOnlineList() calls could interleave:
+//   call A clear → await → call B clear → call A append → call B append  ⇒ duplicates.
+// Now: pre-fetch ALL profiles via Promise.all, then clear + rebuild the DOM
+// synchronously in one tick so no two calls can interleave their DOM mutations.
 async function updateSingleOnlineList(listElementId, countElementId, onlineUsers) {
     const onlineList = document.getElementById(listElementId), onlineCount = document.getElementById(countElementId);
+    if (!onlineUsers || onlineUsers.length === 0) {
+        if (onlineList) onlineList.innerHTML = '';
+        if (onlineCount) onlineCount.textContent = 0;
+        return;
+    }
+    const profileEntries = await Promise.all(onlineUsers.map(async (user) => {
+        const profile = await fetchUserProfileFromServer(user);
+        return { user, profile };
+    }));
     if (onlineList) {
         onlineList.innerHTML = '';
-        for (const user of onlineUsers) {
+        for (const { user, profile } of profileEntries) {
+            const avatarUrl = profile.avatar || getAvatarUrl(user), displayName = profile.display_name || user;
             const userElement = document.createElement('div'); userElement.className = 'online-user';
-            const profile = await fetchUserProfileFromServer(user), avatarUrl = profile.avatar || getAvatarUrl(user), displayName = profile.display_name || user;
             userElement.innerHTML = `<div class="online-user-avatar"><img src="${avatarUrl}" alt="${displayName}" loading="lazy"><div class="online-dot"></div></div><div class="online-user-info"><div class="online-user-name">${displayName}</div></div>`;
-            userElement.onclick = () => { showUserProfile(user); }; onlineList.appendChild(userElement);
+            userElement.onclick = () => { showUserProfile(user); };
+            onlineList.appendChild(userElement);
         }
     }
     if (onlineCount) onlineCount.textContent = onlineUsers.length;
@@ -6353,6 +6386,7 @@ function clearSQLEditor() { const sqlTextarea = document.getElementById('sql-tex
 
 function hasVerifiedCode() { return sessionStorage.getItem('secretCodeVerified') === 'true'; }
 function isUserLockedOut() { const lockoutUntil = localStorage.getItem('lockoutUntil'); if (lockoutUntil && Date.now() < parseInt(lockoutUntil)) return true; if (lockoutUntil) { localStorage.removeItem('lockoutUntil'); localStorage.removeItem('failedAttempts'); } return false; }
+
 function initializeSecretCodeVerification() { const secretCodeInput = document.getElementById('secret-code-input'), verifyBtn = document.getElementById('verify-code-btn'); if (secretCodeInput) { secretCodeInput.addEventListener('input', function() { verifyBtn.disabled = this.value.trim().length === 0; if (this.value.trim().length > 0) { hideSecretCodeError(); hideSecretCodeSuccess(); } }); secretCodeInput.addEventListener('keypress', function(e) { if (e.key === 'Enter' && !verifyBtn.disabled) verifySecretCode(); }); secretCodeInput.addEventListener('focus', function() { this.select(); }); } if (isUserLockedOut()) showLockoutMessage(); else { failedAttempts = parseInt(localStorage.getItem('failedAttempts')) || 0; if (failedAttempts > 0) showAttemptsWarning(); } }
 function verifySecretCode() { if (isLockedOut) return; const secretCodeInput = document.getElementById('secret-code-input'), enteredCode = secretCodeInput.value.trim(); if (!enteredCode) return showSecretCodeError('Please enter a code'); if (enteredCode === SECRET_CODE) { showSecretCodeSuccess('Code verified successfully! Access to SQL Editor granted.'); sessionStorage.setItem('secretCodeVerified', 'true'); failedAttempts = 0; localStorage.removeItem('failedAttempts'); localStorage.removeItem('lockoutUntil'); hideAttemptsWarning(); hideLockoutMessage(); secretCodeInput.disabled = true; document.getElementById('verify-code-btn').disabled = true; enableSQLEditorAccess(); } else { failedAttempts++; localStorage.setItem('failedAttempts', failedAttempts.toString()); if (failedAttempts >= MAX_ATTEMPTS) { const lockoutDuration = 5 * 60 * 1000, lockoutUntil = Date.now() + lockoutDuration; localStorage.setItem('lockoutUntil', lockoutUntil.toString()); isLockedOut = true; showLockoutMessage(); } else { showSecretCodeError('Invalid code. Please try again.'); showAttemptsWarning(); } } }
 function enableSQLEditorAccess() { const sqlEditorMenuItem = document.getElementById('sql-editor-menu-item'); if (sqlEditorMenuItem) sqlEditorMenuItem.style.display = 'block'; }
@@ -6782,6 +6816,6 @@ const currentUserForInit = currentUserSession?.username;
 if (currentUserForInit) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); publishPresence(); }
 document.addEventListener('click', function (e) { if (e.target.tagName === 'IMG' && e.target.closest('.message')) openZoom(e.target.src); });
 // --- END OF JAVASCRIPT CODE ---
-    </script>
+</script>
 </body>
 </html>
