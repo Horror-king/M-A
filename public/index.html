@@ -1,3 +1,4 @@
+// --- CUT HERE ---
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5362,54 +5363,14 @@ if (typeof io === 'undefined') {
     const style = document.createElement('style');
     style.id = 'fix-styles-v3';
     style.textContent = `
-        .message .message-body {
-            display: flex !important;
-            flex-direction: column !important;
-            align-items: flex-start !important;
-            min-width: 0 !important;
-        }
-        .message .username {
-            display: inline-flex !important;
-            align-items: center !important;
-            flex-wrap: nowrap !important;
-            max-width: 100% !important;
-            overflow: hidden !important;
-            text-overflow: ellipsis !important;
-            white-space: nowrap !important;
-        }
-        .message .username .message-time-text,
-        .message .username .last-seen-text {
-            font-size: 11px !important;
-            color: #8a8d91 !important;
-            font-weight: 400 !important;
-            margin-left: 4px !important;
-            white-space: nowrap !important;
-            overflow: hidden !important;
-            text-overflow: ellipsis !important;
-            max-width: 120px !important;
-            display: inline-block !important;
-            vertical-align: middle !important;
-        }
-        .message .username .user-status-indicator.offline {
-            display: none !important;
-        }
-        .message .content {
-            width: fit-content !important;
-            max-width: 100% !important;
-            align-self: flex-start !important;
-            display: inline-block !important;
-        }
-        .message.sent .content {
-            align-self: flex-end !important;
-        }
-        .user-status-indicator.online,
-        .status-dot.online,
-        .online-dot {
-            background-color: #31a24c !important;
-        }
-        .user-status-indicator.offline {
-            background-color: #bcc0c4 !important;
-        }
+        .message .message-body { display: flex !important; flex-direction: column !important; align-items: flex-start !important; min-width: 0 !important; }
+        .message .username { display: inline-flex !important; align-items: center !important; flex-wrap: nowrap !important; max-width: 100% !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+        .message .username .message-time-text, .message .username .last-seen-text { font-size: 11px !important; color: #8a8d91 !important; font-weight: 400 !important; margin-left: 4px !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; max-width: 120px !important; display: inline-block !important; vertical-align: middle !important; }
+        .message .username .user-status-indicator.offline { display: none !important; }
+        .message .content { width: fit-content !important; max-width: 100% !important; align-self: flex-start !important; display: inline-block !important; }
+        .message.sent .content { align-self: flex-end !important; }
+        .user-status-indicator.online, .status-dot.online, .online-dot { background-color: #31a24c !important; }
+        .user-status-indicator.offline { background-color: #bcc0c4 !important; }
     `;
     (document.head || document.documentElement).appendChild(style);
 })();
@@ -5417,7 +5378,6 @@ if (typeof io === 'undefined') {
 const SUPABASE_URL = 'https://rqissetffrnkfzfgsngm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJxaXNzZXRmZnJua2Z6ZmdzbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkxNzU2NzIsImV4cCI6MjA3NDc1MTY3Mn0.6tCuI4yhn3EXlua9na4kkgMqX6PL00GxjEuYQG2bTg';
 
-// 🔥 5 minutes online before offline
 const ONLINE_THRESHOLD_MS = 5 * 60 * 1000;
 const knownUserLastSeen = {};
 
@@ -5435,7 +5395,6 @@ function ensureSupabaseClient() {
     return supabaseClient;
 }
 
-// 🔥 Publish presence immediately — no message needed to appear online
 async function publishPresence() {
     const username = currentUserSession?.username;
     if (!username) return;
@@ -5472,7 +5431,7 @@ async function publishPresence() {
                 const ts = new Date().toISOString();
                 data.onlineUsers.forEach(u => {
                     const name = typeof u === 'string' ? u : (u && u.username);
-                    if (name && !knownUserLastSeen[name]) knownUserLastSeen[name] = ts;
+                    if (name) knownUserLastSeen[name] = ts;
                 });
             }
         }).catch(() => {});
@@ -5685,31 +5644,12 @@ function createMessageElement(text, sender, repliedTo = null, username = '', mes
         const usernameDiv = document.createElement('div'); usernameDiv.className = 'username';
         usernameDiv.onclick = (e) => { e.stopPropagation(); showUserProfile(username); };
         usernameDiv.appendChild(document.createTextNode(username + ' '));
-        if (status === 'online') {
-            const statusIndicator = document.createElement('span');
-            statusIndicator.className = 'user-status-indicator online';
-            statusIndicator.title = 'Online';
-            usernameDiv.appendChild(statusIndicator);
-        }
-        const sentTimeText = document.createElement('span');
-        sentTimeText.className = 'message-time-text';
-        sentTimeText.textContent = ` • ${formatMessageTime(messageTimestamp || Date.now())}`;
-        usernameDiv.appendChild(sentTimeText);
-        if (status !== 'online' && lastSeen) {
-            const lastSeenText = document.createElement('span');
-            lastSeenText.className = 'last-seen-text';
-            lastSeenText.textContent = ` • last seen ${formatLastSeen(lastSeen)}`;
-            usernameDiv.appendChild(lastSeenText);
-        }
+        if (status === 'online') { const statusIndicator = document.createElement('span'); statusIndicator.className = 'user-status-indicator online'; statusIndicator.title = 'Online'; usernameDiv.appendChild(statusIndicator); }
+        const sentTimeText = document.createElement('span'); sentTimeText.className = 'message-time-text'; sentTimeText.textContent = ` • ${formatMessageTime(messageTimestamp || Date.now())}`; usernameDiv.appendChild(sentTimeText);
+        if (status !== 'online' && lastSeen) { const lastSeenText = document.createElement('span'); lastSeenText.className = 'last-seen-text'; lastSeenText.textContent = ` • last seen ${formatLastSeen(lastSeen)}`; usernameDiv.appendChild(lastSeenText); }
         messageBody.appendChild(usernameDiv);
         const contentDiv = document.createElement('div'); contentDiv.className = 'content';
-        if (repliedTo) {
-            let displayReply = repliedTo, replyImage = replyImageUrl;
-            if (repliedTo && !repliedTo.includes(' ') && messageContentCache[repliedTo]) { const cached = messageContentCache[repliedTo]; displayReply = cached.content; if (!replyImage && cached.image_url) replyImage = cached.image_url; }
-            const replyBubble = document.createElement('div'); replyBubble.className = 'reply-preview';
-            if (replyImage) { const replyContainer = document.createElement('div'); replyContainer.style.cssText = 'display:flex;align-items:center;gap:5px;margin-bottom:3px;'; const img = document.createElement('img'); img.src = replyImage; img.style.cssText = 'width:40px;height:40px;object-fit:cover;border-radius:4px;'; const textSpan = document.createElement('span'); textSpan.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'; textSpan.textContent = displayReply; replyContainer.appendChild(img); replyContainer.appendChild(textSpan); replyBubble.appendChild(replyContainer); } else replyBubble.textContent = displayReply;
-            contentDiv.appendChild(replyBubble);
-        }
+        if (repliedTo) { let displayReply = repliedTo, replyImage = replyImageUrl; if (repliedTo && !repliedTo.includes(' ') && messageContentCache[repliedTo]) { const cached = messageContentCache[repliedTo]; displayReply = cached.content; if (!replyImage && cached.image_url) replyImage = cached.image_url; } const replyBubble = document.createElement('div'); replyBubble.className = 'reply-preview'; if (replyImage) { const replyContainer = document.createElement('div'); replyContainer.style.cssText = 'display:flex;align-items:center;gap:5px;margin-bottom:3px;'; const img = document.createElement('img'); img.src = replyImage; img.style.cssText = 'width:40px;height:40px;object-fit:cover;border-radius:4px;'; const textSpan = document.createElement('span'); textSpan.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'; textSpan.textContent = displayReply; replyContainer.appendChild(img); replyContainer.appendChild(textSpan); replyBubble.appendChild(replyContainer); } else replyBubble.textContent = displayReply; contentDiv.appendChild(replyBubble); }
         if (image_url) { const img = new Image(); img.src = image_url; img.alt = "uploaded image"; img.loading = "lazy"; img.style.cssText = 'max-width:100%;border-radius:8px;margin-top:5px;cursor:pointer;'; img.onclick = () => openZoom(img.src); contentDiv.appendChild(img); }
         const pastebinPattern = /https?:\/\/(?:pastebin\.com\/raw\/|pastebin\.com\/)[^\s]+/gi, rawGithubPattern = /https?:\/\/(?:raw\.githubusercontent\.com\/|gist\.githubusercontent\.com\/)[^\s]+/gi, imagePattern = /(https?:\/\/[^\s]+\.(?:png|jpe?g|gif|webp|bmp|svg))(?:\?[^\s]*)?/gi, audioPattern = /(https?:\/\/[^\s]+\.(?:mp3|ogg|wav|m4a|mp4))(?:\?[^\s]*)?/gi;
         const pastebinMatches = [...text.matchAll(pastebinPattern)], rawGithubMatches = [...text.matchAll(rawGithubPattern)], imageMatches = [...text.matchAll(imagePattern)], audioMatches = [...text.matchAll(audioPattern)];
@@ -5720,13 +5660,7 @@ function createMessageElement(text, sender, repliedTo = null, username = '', mes
         messageBody.appendChild(contentDiv); messageDiv.appendChild(messageBody);
     } else {
         const contentDiv = document.createElement('div'); contentDiv.className = 'content';
-        if (repliedTo) {
-            let displayReply = repliedTo, replyImage = replyImageUrl;
-            if (repliedTo && !repliedTo.includes(' ') && messageContentCache[repliedTo]) { const cached = messageContentCache[repliedTo]; displayReply = cached.content; if (!replyImage && cached.image_url) replyImage = cached.image_url; }
-            const replyBubble = document.createElement('div'); replyBubble.className = 'reply-preview';
-            if (replyImage) { const replyContainer = document.createElement('div'); replyContainer.style.cssText = 'display:flex;align-items:center;gap:5px;margin-bottom:3px;'; const img = document.createElement('img'); img.src = replyImage; img.style.cssText = 'width:40px;height:40px;object-fit:cover;border-radius:4px;'; const textSpan = document.createElement('span'); textSpan.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'; textSpan.textContent = displayReply; replyContainer.appendChild(img); replyContainer.appendChild(textSpan); replyBubble.appendChild(replyContainer); } else replyBubble.textContent = displayReply;
-            contentDiv.appendChild(replyBubble);
-        }
+        if (repliedTo) { let displayReply = repliedTo, replyImage = replyImageUrl; if (repliedTo && !repliedTo.includes(' ') && messageContentCache[repliedTo]) { const cached = messageContentCache[repliedTo]; displayReply = cached.content; if (!replyImage && cached.image_url) replyImage = cached.image_url; } const replyBubble = document.createElement('div'); replyBubble.className = 'reply-preview'; if (replyImage) { const replyContainer = document.createElement('div'); replyContainer.style.cssText = 'display:flex;align-items:center;gap:5px;margin-bottom:3px;'; const img = document.createElement('img'); img.src = replyImage; img.style.cssText = 'width:40px;height:40px;object-fit:cover;border-radius:4px;'; const textSpan = document.createElement('span'); textSpan.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'; textSpan.textContent = displayReply; replyContainer.appendChild(img); replyContainer.appendChild(textSpan); replyBubble.appendChild(replyContainer); } else replyBubble.textContent = displayReply; contentDiv.appendChild(replyBubble); }
         if (image_url) { const img = new Image(); img.src = image_url; img.alt = "uploaded image"; img.loading = "lazy"; img.style.cssText = 'max-width:100%;border-radius:8px;margin-top:5px;cursor:pointer;'; img.onclick = () => openZoom(img.src); contentDiv.appendChild(img); }
         const textDiv = document.createElement('div'); textDiv.textContent = text; contentDiv.appendChild(textDiv); messageDiv.appendChild(contentDiv);
     }
@@ -6405,9 +6339,8 @@ function handleVisibilityChange() {
     }
 }
 
-// 🔥 Closing tab no longer marks offline instantly — user stays 5 minutes via heartbeat timeout
-function handleBeforeUnload() { /* intentionally empty — stay online until 5 min timeout */ }
-function handlePageHide() { /* intentionally empty — stay online until 5 min timeout */ }
+function handleBeforeUnload() { /* stay online until 5 min timeout */ }
+function handlePageHide() { /* stay online until 5 min timeout */ }
 
 function initializeSQLEditor() { const runSqlBtn = document.getElementById('run-sql'), saveSqlBtn = document.getElementById('save-sql'), clearSqlBtn = document.getElementById('clear-sql'); if (runSqlBtn) runSqlBtn.addEventListener('click', executeSQL); if (saveSqlBtn) saveSqlBtn.addEventListener('click', saveSQLQuery); if (clearSqlBtn) clearSqlBtn.addEventListener('click', clearSQLEditor); loadSavedQueries(); }
 function executeSQL() { const sqlTextarea = document.getElementById('sql-textarea'); if (!sqlTextarea) return; const query = sqlTextarea.value.trim(); if (!query) return showSQLResult('Please enter a SQL query', 'error'); const result = simulateSQLExecution(query); displaySQLResult(result); }
@@ -6599,12 +6532,13 @@ function handleRealtimeMessageDeleted(payloadOrId) {
     if (!id) return; const el = document.querySelector(`[data-id="${id}"]`); if (el) el.remove(); if (messageContentCache[id]) { delete messageContentCache[id]; saveMessageCache(); } if (typeof replyToMessageId !== 'undefined' && replyToMessageId === id) { try { updateReplyPreviewDeleted(); } catch (e) {} }
 }
 
+// 🔥 FIXED: Always update knownUserLastSeen from backend data (removed guard)
 function handleRealtimeUserStatus(data) {
     if (!data) return;
     if (Array.isArray(data.onlineUsers)) {
         const now = new Date().toISOString();
         const unique = Array.from(new Set(data.onlineUsers));
-        unique.forEach(u => { if (!knownUserLastSeen[u]) knownUserLastSeen[u] = now; });
+        unique.forEach(u => { knownUserLastSeen[u] = now; });
         updateOnlineUsersList(unique);
     }
     if (data.username && data.status) {
@@ -6617,6 +6551,7 @@ function handleRealtimeUserStatus(data) {
 }
 function cleanupSupabaseRealtime() { try { if (supabasePublicChannel && supabaseClient) supabaseClient.removeChannel(supabasePublicChannel); } catch (e) {} try { if (supabasePrivateChannel && supabaseClient) supabaseClient.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePublicChannel = null; supabasePrivateChannel = null; supabaseRealtimeInitializedForUser = null; if (window.realtimeFallbackInterval) clearInterval(window.realtimeFallbackInterval); }
 
+// 🔥 FIXED: Always update knownUserLastSeen from backend data (removed guard)
 async function fetchOnlineUsers() {
     const nowIso = new Date().toISOString();
     const client = ensureSupabaseClient();
@@ -6645,7 +6580,7 @@ async function fetchOnlineUsers() {
                 users.forEach(u => {
                     const name = typeof u === 'string' ? u : (u && u.username);
                     if (!name) return;
-                    if (!knownUserLastSeen[name]) knownUserLastSeen[name] = nowIso;
+                    knownUserLastSeen[name] = nowIso;  // FIX: always update
                 });
             }
         }
