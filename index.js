@@ -1,7 +1,10 @@
 // ============================================================
-// VERSION 2026-12-19-FIX-V5
+// VERSION 2026-12-24-FIX-V6
 // Verify deployment: GET /api/__version
-// If you see "__version": "2026-12-19-FIX-V5", this code is live.
+// Changes in this version:
+//   - Facebook-like offline grace period (5 min instead of 45 sec)
+//   - Paystack M-Pesa STK Push endpoints (testable directly)
+//   - Fixed missing addPermanentOnlineUsers() definition
 // ============================================================
 
 const express = require('express');
@@ -21,6 +24,31 @@ const renderExternalUrl = process.env.RENDER_EXTERNAL_URL;
 const SUPABASE_URL = 'https://rqissetffrnkfzfgsngm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJxaXNzZXRmZnJua2Z6ZmdzbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkxNzU2NzIsImV4cCI6MjA3NDc1MTY3Mn0.6tCuI4yhn3EXlua9na4kkgMqX6PL00GxjEuY0QG2bTg';
 const SUPABASE_SERVICE_ROLE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJxaXNzZXRmZnJua2Z6ZmdzbmdtIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc1OTE3NTY3MiwiZXhwIjoyMDc0NzUxNjcyfQ.9ls5BhhbkXNsYUvQZUPb9cmPm5P85qczaxMkz0qX3E4';
+
+// ===== PAYSTACK PAYMENTS (M-PESA) =====
+const PAYSTACK_SECRET_KEY = 'sk_live_e830f89e156cbaca03a6219cf6485b261cc7c76b';
+const PAYSTACK_PUBLIC_KEY = 'pk_live_86336f1fa39120d1edef1e3df0baca3224b14f3b';
+const PAYSTACK_WEBHOOK_SECRET = 'whsec_6c0464f0364fa7edbbe02cd2e8a33decf3e90659b46ae81f72f0a42652d032ca';
+const PAYSTACK_BASE_URL = 'https://api.paystack.co';
+// Default M-Pesa phone — used when the caller doesn't provide their own number.
+// Your number, raw format — auto-normalized to +254757464694.
+const DEFAULT_MPESA_PHONE = '757464694';
+const paystackTransactions = new Map();
+
+// Normalizes a Kenyan phone into +254XXXXXXXXX (Paystack's required format).
+// Accepts: 0757464694, 757464694, 254757464694, +254757464694
+function formatKenyanPhone(phone) {
+  if (!phone) return null;
+  const digits = String(phone).replace(/\D/g, '');
+  if (digits.startsWith('254') && digits.length === 12) return '+' + digits;
+  if (digits.startsWith('0') && digits.length === 10) return '+254' + digits.substring(1);
+  if (digits.length === 9) return '+254' + digits;
+  return '+' + digits;
+}
+
+// KES -> Paystack's smallest unit (cents). KES 1 = 100 cents.
+function kesToCents(amountKES) { return Math.round(Number(amountKES) * 100); }
+// ===== END PAYSTACK CONFIG =====
 
 let config = { prefix: "!", autoUptime: { enable: false } };
 try { const loaded = require('./config.json'); config = { ...config, ...loaded }; } catch (e) {}
@@ -45,7 +73,13 @@ async function broadcastMessage(topic, event, payload, isPrivate = false) {
   }
 }
 
-const onlineStatusTimeout = 45 * 1000;
+// 🔥 FACEBOOK-LIKE GRACE PERIOD
+// A user stays "online" for 5 minutes after their last heartbeat.
+// If they close the tab / lose connection without calling /presence/leave,
+// other users still see them as online for up to 5 min, then the status
+// flips to "Last seen X ago" (via the frontend's last-seen text).
+// (Was 45 seconds — much too aggressive. Matches Facebook behavior.)
+const onlineStatusTimeout = 5 * 60 * 1000;
 const PERMANENT_ONLINE_USERS = ['AI', 'Bot'];
 
 async function getGlobalOnlineUsers() {
@@ -98,6 +132,57 @@ async function trackUserOnline(username) {
   await broadcastMessage('chat:global', 'user_status_change', { username: requestName, status: 'online', onlineUsers: onlineUsersArray });
 }
 
+// 🔥 FIX: This function was called at the bottom of the file but never defined
+// in the previous version — causing a ReferenceError on startup. Added now.
+// Ensures the AI + Bot user_profiles exist in the DB with a fresh last_active
+// so they always appear online in the Online Users panel.
+async function addPermanentOnlineUsers() {
+  try {
+    const now = new Date().toISOString();
+    for (const botName of PERMANENT_ONLINE_USERS) {
+      // Ensure the bot exists in `users` table
+      const { data: existingUser } = await supabaseAdmin
+        .from('users').select('id').eq('username', botName).limit(1);
+      let userId;
+      if (!existingUser || existingUser.length === 0) {
+        const { data: newUser } = await supabaseAdmin
+          .from('users').insert([{
+            username: botName,
+            password_hash: crypto.createHash('sha256').update(botName + JWT_SECRET).digest('hex'),
+            auth_provider: 'local',
+            created_at: now, last_login: now, is_active: true,
+            avatar_url: `https://i.pravatar.cc/150?u=${botName}`,
+            banned: false
+          }]).select();
+        userId = newUser && newUser[0] && newUser[0].id;
+      } else {
+        userId = existingUser[0].id;
+      }
+      if (!userId) continue;
+
+      // Upsert the bot's user_profiles row with fresh last_active
+      const { data: existingProfile } = await supabaseAdmin
+        .from('user_profiles').select('id').eq('username', botName).limit(1);
+      if (!existingProfile || existingProfile.length === 0) {
+        await supabaseAdmin.from('user_profiles').insert([{
+          user_id: userId,
+          username: botName,
+          display_name: botName,
+          avatar_url: `https://i.pravatar.cc/150?u=${botName}`,
+          status: 'online',
+          last_active: now
+        }]);
+      } else {
+        await supabaseAdmin.from('user_profiles')
+          .update({ status: 'online', last_active: now })
+          .eq('username', botName);
+      }
+    }
+  } catch (err) {
+    console.error('[BOTS] addPermanentOnlineUsers error:', err.message);
+  }
+}
+
 global.GoatBot = { config };
 global.utils = { log: { info: (...a) => console.log("[INFO]", ...a), err: (...a) => console.error("[ERROR]", ...a) }, getText: () => "OK" };
 
@@ -113,7 +198,16 @@ const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-jwt-key-change-t
 
 // ===== MIDDLEWARE =====
 app.use(cors({ origin: '*', methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'Accept'], credentials: false, maxAge: 86400 }));
-app.use(express.json({ limit: '1mb' }));
+
+// 🔥 Capture the raw request body so the Paystack webhook can verify the HMAC
+// signature (Paystack signs the exact bytes sent, not the parsed JSON).
+// This runs BEFORE express.json() parses the JSON, and stores the Buffer
+// on `req.rawBody` for any route that needs it (currently only the webhook).
+app.use(express.json({
+  limit: '1mb',
+  verify: (req, res, buf) => { req.rawBody = buf; }
+}));
+
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use((req, res, next) => { if (req.method === 'GET') { res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate'); res.setHeader('Pragma', 'no-cache'); res.setHeader('Expires', '0'); } next(); });
 app.use(express.static('public'));
@@ -130,18 +224,22 @@ app.get('/api/__version', (req, res) => {
     });
   } catch (e) {}
   res.json({
-    __version: "2026-12-19-FIX-V5",
+    __version: "2026-12-24-FIX-V6",
     deployed_at: new Date().toISOString(),
     total_routes: routes.length,
     has_debug_online: routes.some(r => r.includes('/api/debug/online')),
     has_presence_online: routes.some(r => r.includes('/api/presence/online')),
     has_last_seen: routes.some(r => r.includes('/api/user/last-seen')),
     has_heartbeat: routes.some(r => r.includes('/api/presence/heartbeat')),
-    sample_routes: routes.slice(0, 30)
+    has_paystack_mpesa: routes.some(r => r.includes('/api/paystack/mpesa')),
+    has_paystack_webhook: routes.some(r => r.includes('/api/paystack/webhook')),
+    presence_timeout_ms: onlineStatusTimeout,
+    presence_timeout_minutes: Math.round(onlineStatusTimeout / 60000),
+    sample_routes: routes.slice(0, 40)
   });
 });
 
-app.get('/api/auth-test', (req, res) => res.json({ message: "OK", __version: "2026-12-19-FIX-V5", timestamp: new Date().toISOString() }));
+app.get('/api/auth-test', (req, res) => res.json({ message: "OK", __version: "2026-12-24-FIX-V6", timestamp: new Date().toISOString() }));
 
 // ===== DEBUG ONLINE ENDPOINT =====
 app.get('/api/debug/online/:username', async (req, res) => {
@@ -156,16 +254,422 @@ app.get('/api/debug/online/:username', async (req, res) => {
       username, found: !!p, db_username: p?.username, db_status_column: p?.status,
       last_active: lastActive, age_ms: ageMs, age_seconds: ageMs !== null ? Math.round(ageMs / 1000) : null,
       timeout_ms: onlineStatusTimeout,
+      timeout_minutes: Math.round(onlineStatusTimeout / 60000),
       computed_status: (ageMs !== null && ageMs < onlineStatusTimeout) ? 'online' : 'offline',
       current_time: new Date(now).toISOString()
     });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ============================================================
+// ===== PAYSTACK PAYMENTS — M-PESA STK PUSH =====
+// ============================================================
+
+/**
+ * POST /api/paystack/mpesa    ← MAIN TESTABLE ENDPOINT
+ *
+ * Triggers an M-Pesa STK Push to the customer's phone.
+ * The customer receives a PIN prompt — they enter their M-Pesa PIN to pay.
+ *
+ * Body (all fields optional — defaults kick in for easy testing):
+ *   email  : defaults to "test_<timestamp>@example.com"
+ *   amount : in KES (NOT cents). Defaults to 1. E.g. 500 = KES 500
+ *   phone  : customer's Kenyan number. Defaults to +254757464694
+ *   username: optional, attached to metadata
+ *
+ * ── TEST FROM CURL ──
+ *   curl -X POST https://your-domain.com/api/paystack/mpesa \
+ *     -H "Content-Type: application/json" \
+ *     -d '{}'
+ *
+ *   → Sends KES 1 STK push to +254757464694. Check your phone!
+ *
+ * ── TEST WITH CUSTOM AMOUNT ──
+ *   curl -X POST https://your-domain.com/api/paystack/mpesa \
+ *     -H "Content-Type: application/json" \
+ *     -d '{"amount": 50}'
+ *
+ * ── TEST FROM BROWSER (open this URL) ──
+ *   https://your-domain.com/api/paystack/mpesa-test?amount=1
+ *   (See the /api/paystack/mpesa-test GET endpoint below.)
+ *
+ * Response:
+ *   { success, reference, status, display_text, phone, amountKES }
+ *
+ * The `reference` is what you poll via GET /api/paystack/transaction/:reference
+ * or verify via GET /api/paystack/verify/:reference once the customer approves.
+ */
+app.post('/api/paystack/mpesa', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const email = body.email || `test_${Date.now()}@example.com`;
+    const amountKES = Number(body.amount != null ? body.amount : 1);
+    const rawPhone = body.phone || DEFAULT_MPESA_PHONE;
+    const username = body.username || null;
+
+    if (!Number.isFinite(amountKES) || amountKES < 1) {
+      return res.status(400).json({ success: false, error: 'Amount must be a positive number in KES (minimum 1)' });
+    }
+
+    const formattedPhone = formatKenyanPhone(rawPhone);
+    if (!formattedPhone || !/^\+254\d{9}$/.test(formattedPhone)) {
+      return res.status(400).json({ success: false, error: 'Invalid Kenyan phone. Use 07XXXXXXXX, 01XXXXXXXX, 757464694, or +254XXXXXXXXX' });
+    }
+
+    const amountInCents = kesToCents(amountKES);
+    const reference = `MPESA-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+
+    const payload = {
+      email,
+      amount: amountInCents,
+      currency: 'KES',
+      reference,
+      mobile_money: {
+        phone: formattedPhone,
+        provider: 'mpesa'
+      },
+      metadata: {
+        username,
+        payment_method: 'mpesa',
+        source: 'api/paystack/mpesa'
+      }
+    };
+
+    console.log(`[M-PESA] Sending STK Push: phone=${formattedPhone} amount=KES ${amountKES} ref=${reference}`);
+
+    const paystackRes = await axios.post(`${PAYSTACK_BASE_URL}/charge`, payload, {
+      headers: {
+        Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      timeout: 15000
+    });
+
+    const data = paystackRes.data.data;
+
+    paystackTransactions.set(data.reference || reference, {
+      reference: data.reference || reference,
+      email,
+      amount: amountInCents,
+      amountKES,
+      currency: 'KES',
+      phone: formattedPhone,
+      username,
+      channel: 'mobile_money',
+      provider: 'mpesa',
+      status: data.status || 'pending',
+      display_text: data.display_text,
+      createdAt: new Date().toISOString()
+    });
+
+    console.log(`[M-PESA] STK Push initiated: ref=${data.reference || reference} status=${data.status}`);
+
+    res.json({
+      success: true,
+      reference: data.reference || reference,
+      status: data.status,
+      display_text: data.display_text || 'Check your phone and enter your M-Pesa PIN',
+      message: 'STK Push sent. Enter your M-Pesa PIN on your phone to complete payment.',
+      phone: formattedPhone,
+      amountKES,
+      amountCents: amountInCents,
+      __hint: 'Poll GET /api/paystack/transaction/<reference> to check status, or wait for webhook to flip it to success'
+    });
+  } catch (error) {
+    console.error('[M-PESA] STK Push error:', error.response?.data || error.message);
+    const message = error.response?.data?.message || error.message || 'Failed to initiate M-Pesa payment';
+    res.status(500).json({
+      success: false,
+      error: message,
+      paystack_response: error.response?.data || null
+    });
+  }
+});
+
+/**
+ * GET /api/paystack/mpesa-test?amount=1&phone=757464694&email=test@x.com
+ *
+ * Browser-friendly test endpoint. Triggers a real STK Push to your default
+ * phone number (or `phone` query param). Same logic as the POST endpoint —
+ * just accepts query params so you can test from a browser address bar.
+ *
+ * ⚠️ LIVE MODE: This triggers a REAL M-Pesa prompt to a REAL phone.
+ *     If you're not ready to pay, use Paystack test keys instead.
+ */
+app.get('/api/paystack/mpesa-test', async (req, res) => {
+  try {
+    const email = req.query.email || `test_${Date.now()}@example.com`;
+    const amountKES = Number(req.query.amount != null ? req.query.amount : 1);
+    const rawPhone = req.query.phone || DEFAULT_MPESA_PHONE;
+
+    if (!Number.isFinite(amountKES) || amountKES < 1) {
+      return res.status(400).json({ success: false, error: 'amount query param must be a positive number (KES)' });
+    }
+
+    const formattedPhone = formatKenyanPhone(rawPhone);
+    if (!formattedPhone || !/^\+254\d{9}$/.test(formattedPhone)) {
+      return res.status(400).json({ success: false, error: 'Invalid phone number' });
+    }
+
+    const amountInCents = kesToCents(amountKES);
+    const reference = `MPESA-TEST-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+
+    const payload = {
+      email,
+      amount: amountInCents,
+      currency: 'KES',
+      reference,
+      mobile_money: { phone: formattedPhone, provider: 'mpesa' },
+      metadata: { payment_method: 'mpesa', source: 'GET /api/paystack/mpesa-test' }
+    };
+
+    console.log(`[M-PESA-TEST] Triggering STK Push: phone=${formattedPhone} amount=KES ${amountKES}`);
+
+    const paystackRes = await axios.post(`${PAYSTACK_BASE_URL}/charge`, payload, {
+      headers: { Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`, 'Content-Type': 'application/json' },
+      timeout: 15000
+    });
+
+    const data = paystackRes.data.data;
+
+    paystackTransactions.set(data.reference || reference, {
+      reference: data.reference || reference,
+      email, amount: amountInCents, amountKES, currency: 'KES',
+      phone: formattedPhone, channel: 'mobile_money', provider: 'mpesa',
+      status: data.status || 'pending',
+      createdAt: new Date().toISOString()
+    });
+
+    res.json({
+      success: true,
+      __message: 'STK Push sent. Check your phone and enter your M-Pesa PIN.',
+      reference: data.reference || reference,
+      status: data.status,
+      display_text: data.display_text,
+      phone: formattedPhone,
+      amountKES,
+      verify_url: `/api/paystack/transaction/${data.reference || reference}`,
+      webhook_url: `/api/paystack/webhook`
+    });
+  } catch (error) {
+    console.error('[M-PESA-TEST] error:', error.response?.data || error.message);
+    res.status(500).json({
+      success: false,
+      error: error.response?.data?.message || error.message,
+      paystack_response: error.response?.data || null
+    });
+  }
+});
+
+/**
+ * POST /api/paystack/initialize
+ * Hosted checkout — redirects the customer to Paystack's payment page
+ * where they can pick card OR M-Pesa.
+ *
+ * Body: { email, amount (KES), username?, metadata?, channels? }
+ */
+app.post('/api/paystack/initialize', async (req, res) => {
+  try {
+    const { email, amount, username, metadata, currency, channels } = req.body || {};
+
+    if (!email || !amount) {
+      return res.status(400).json({ success: false, error: 'Email and amount (in KES) are required' });
+    }
+
+    const amountKES = Number(amount);
+    if (!Number.isFinite(amountKES) || amountKES < 1) {
+      return res.status(400).json({ success: false, error: 'Amount must be at least 1 KES' });
+    }
+
+    const amountInCents = kesToCents(amountKES);
+    const reference = `MM-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+
+    const payload = {
+      email,
+      amount: amountInCents,
+      currency: currency || 'KES',
+      reference,
+      callback_url: process.env.PAYSTACK_CALLBACK_URL || undefined,
+      channels: Array.isArray(channels) && channels.length ? channels : ['card', 'mobile_money'],
+      metadata: metadata || { username: username || null }
+    };
+    Object.keys(payload).forEach(k => payload[k] === undefined && delete payload[k]);
+
+    const paystackResponse = await axios.post(`${PAYSTACK_BASE_URL}/transaction/initialize`, payload, {
+      headers: { Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`, 'Content-Type': 'application/json' },
+      timeout: 15000
+    });
+
+    const { authorization_url, access_code, reference: returnedRef } = paystackResponse.data.data;
+
+    paystackTransactions.set(returnedRef, {
+      reference: returnedRef, email,
+      amount: amountInCents, amountKES,
+      currency: currency || 'KES',
+      username: username || null,
+      channel: 'hosted_checkout',
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    });
+
+    res.json({ success: true, authorization_url, access_code, reference: returnedRef, amountKES });
+  } catch (error) {
+    console.error('Paystack initialize error:', error.response?.data || error.message);
+    res.status(500).json({ success: false, error: error.response?.data?.message || error.message || 'Failed to initialize payment' });
+  }
+});
+
+/**
+ * GET /api/paystack/verify/:reference
+ * Verifies a transaction directly with Paystack (fallback for webhook).
+ */
+app.get('/api/paystack/verify/:reference', async (req, res) => {
+  try {
+    const { reference } = req.params;
+    if (!reference) return res.status(400).json({ success: false, error: 'Reference is required' });
+
+    const paystackResponse = await axios.get(`${PAYSTACK_BASE_URL}/transaction/verify/${encodeURIComponent(reference)}`, {
+      headers: { Authorization: `Bearer ${PAYSTACK_SECRET_KEY}` },
+      timeout: 15000
+    });
+
+    const data = paystackResponse.data.data;
+    const isSuccess = data.status === 'success';
+
+    const stored = paystackTransactions.get(reference);
+    let amountMatches = true;
+    if (stored && Number(stored.amount) !== Number(data.amount)) {
+      amountMatches = false;
+      console.warn(`⚠️ Amount mismatch for ${reference}`);
+    }
+
+    if (isSuccess && amountMatches && stored) {
+      stored.status = 'success';
+      stored.verifiedAt = new Date().toISOString();
+    }
+
+    res.json({
+      success: true,
+      status: data.status,
+      reference: data.reference,
+      amount: data.amount,
+      amountKES: data.amount / 100,
+      currency: data.currency,
+      paid_at: data.paid_at,
+      channel: data.channel,
+      customer: data.customer,
+      metadata: data.metadata,
+      isSuccess,
+      amountMatches
+    });
+  } catch (error) {
+    console.error('Paystack verify error:', error.response?.data || error.message);
+    res.status(500).json({ success: false, error: error.response?.data?.message || error.message || 'Verification failed' });
+  }
+});
+
+/**
+ * GET /api/paystack/transaction/:reference
+ * Returns the locally-stored transaction record (updated by webhook).
+ * Poll this after STK Push to check the outcome.
+ */
+app.get('/api/paystack/transaction/:reference', (req, res) => {
+  const stored = paystackTransactions.get(req.params.reference);
+  if (!stored) return res.status(404).json({ success: false, error: 'Transaction not found' });
+  res.json({ success: true, transaction: stored });
+});
+
+/**
+ * GET /api/paystack/transactions
+ * Lists all in-memory transactions (debug helper — restart clears this).
+ */
+app.get('/api/paystack/transactions', (req, res) => {
+  res.json({
+    success: true,
+    count: paystackTransactions.size,
+    transactions: Array.from(paystackTransactions.values()).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 50)
+  });
+});
+
+/**
+ * POST /api/paystack/webhook
+ * Paystack sends events here. Configure this URL in Paystack Dashboard:
+ *   Settings → API Keys & Webhooks → Webhook URL → https://your-domain.com/api/paystack/webhook
+ *
+ * Signature verification: HMAC-SHA512 of the RAW body using your secret key,
+ * compared in constant time against the `x-paystack-signature` header.
+ */
+app.post('/api/paystack/webhook', async (req, res) => {
+  try {
+    const signature = req.headers['x-paystack-signature'];
+    if (!signature) {
+      console.warn('⚠️ Paystack webhook received without signature header');
+      return res.status(401).send('Missing signature');
+    }
+
+    const rawBody = req.rawBody || Buffer.from(JSON.stringify(req.body));
+    const expected = crypto.createHmac('sha512', PAYSTACK_SECRET_KEY).update(rawBody).digest('hex');
+
+    const sigBuf = Buffer.from(signature);
+    const expBuf = Buffer.from(expected);
+    let valid = false;
+    if (sigBuf.length === expBuf.length) valid = crypto.timingSafeEqual(sigBuf, expBuf);
+
+    if (!valid) {
+      console.warn('❌ Paystack webhook signature mismatch');
+      return res.status(401).send('Invalid signature');
+    }
+
+    const event = req.body;
+    const eventType = event.event;
+    const data = event.data || {};
+
+    console.log(`✅ Paystack webhook: ${eventType} ref=${data.reference || 'n/a'} channel=${data.channel || 'n/a'}`);
+
+    if (eventType === 'charge.success') {
+      const reference = data.reference;
+      const amount = data.amount;
+      const email = data.customer?.email;
+      const channel = data.channel || 'unknown';
+
+      const stored = paystackTransactions.get(reference);
+      if (stored) {
+        stored.status = 'success';
+        stored.verifiedAt = new Date().toISOString();
+        stored.paystackData = {
+          id: data.id, status: data.status, amount: data.amount,
+          amountKES: data.amount / 100, currency: data.currency,
+          channel: data.channel, paid_at: data.paid_at
+        };
+      }
+
+      console.log(`💰 Payment confirmed via ${channel}: ${email} — KES ${data.amount / 100}`);
+    } else if (eventType === 'charge.failed') {
+      const reference = data.reference;
+      const stored = paystackTransactions.get(reference);
+      if (stored) {
+        stored.status = 'failed';
+        stored.failedAt = new Date().toISOString();
+        stored.failure_reason = data.gateway_response || 'unknown';
+      }
+      console.warn(`❌ Payment failed for ${data.customer?.email} — ${data.gateway_response || 'unknown'}`);
+    } else {
+      console.log(`ℹ️ Unhandled Paystack event: ${eventType}`);
+    }
+
+    res.sendStatus(200);
+  } catch (error) {
+    console.error('Paystack webhook error:', error);
+    res.sendStatus(200);
+  }
+});
+
+// ===== END PAYSTACK PAYMENTS =====
+
 // ===== PRESENCE / ONLINE =====
 app.get('/api/presence/online', async (req, res) => {
   const arr = await getGlobalOnlineUsers();
-  res.json({ success: true, onlineUsers: arr, count: arr.length, __version: "2026-12-19-FIX-V5" });
+  res.json({ success: true, onlineUsers: arr, count: arr.length, __version: "2026-12-24-FIX-V6", timeout_minutes: Math.round(onlineStatusTimeout / 60000) });
 });
 
 app.get('/online-users', async (req, res) => { const arr = await getGlobalOnlineUsers(); res.json(arr); });
@@ -484,8 +988,8 @@ app.post('/api/posts/:postId/like', async (req, res) => { try { const { postId }
 
 // ===== STATIC / FALLBACKS =====
 app.get('/test-supabase', async (req, res) => { try { const { data } = await supabase.from('chatter').select('*').limit(5).order('created_at', { ascending: false }); res.json({ success: true, recentMessages: data }); } catch (e) { res.status(500).json({ error: e.message }); } });
-app.get('/health', (req, res) => res.json({ status: 'ok', __version: "2026-12-19-FIX-V5" }));
-app.get('/uptime', (req, res) => res.json({ uptime: process.uptime(), __version: "2026-12-19-FIX-V5" }));
+app.get('/health', (req, res) => res.json({ status: 'ok', __version: "2026-12-24-FIX-V6" }));
+app.get('/uptime', (req, res) => res.json({ uptime: process.uptime(), __version: "2026-12-24-FIX-V6" }));
 
 app.get('/', async (req, res) => {
   try {
@@ -505,6 +1009,7 @@ app.use((req, res) => {
   res.status(404).json({ success: false, error: 'Endpoint not found', path: req.path });
 });
 
+// Boot the bot presence (now with the missing function defined above)
 addPermanentOnlineUsers().catch(() => {});
 setInterval(() => { addPermanentOnlineUsers().catch(() => {}); }, 5 * 60 * 1000);
 
