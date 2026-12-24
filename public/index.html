@@ -5353,6 +5353,9 @@
     </div>
 <script>
 // --- CUT HERE ---
+// ⚠️ BACKEND NOTE: In your Node server (server.js / index.js), also change:
+//    const onlineStatusTimeout = 2 * 60 * 1000;  →  const onlineStatusTimeout = 5 * 60 * 1000;
+//    so server-side "online" checks match the 5-minute frontend grace window.
 if (typeof io === 'undefined') {
     window.io = function() { return { on: function() {}, emit: function() {}, connected: false, disconnect: function() {} }; };
 }
@@ -5419,7 +5422,9 @@ if (typeof io === 'undefined') {
 const SUPABASE_URL = 'https://rqissetffrnkfzfgsngm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJxaXNzZXRmZnJua2Z6ZmdzbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkxNzU2NzIsImV4cCI6MjA3NDc1MTY3Mn0.6tCuI4yhn3EXlua9na4kkgMqX6PL00GxjEuY0QG2bTg';
 
-const ONLINE_THRESHOLD_MS = 60 * 1000;
+// 🔥 FACEBOOK-LIKE GRACE: 5-minute window before a user is treated as offline.
+// (Was 60 * 1000 = 1 min. Change this number to tune the grace period.)
+const ONLINE_THRESHOLD_MS = 5 * 60 * 1000;
 const knownUserLastSeen = {};
 
 let supabaseClient = null, supabasePublicChannel = null, supabasePrivateChannel = null, supabaseRealtimeInitializedForUser = null;
@@ -5597,9 +5602,6 @@ async function fetchUserLastSeen(username) {
 }
 
 // 🔥 FIX: Update message username dots (green dot if online; last-seen text if offline)
-// - Adds optional `lastSeen` param so callers can pass the fresh value.
-// - Removes any stale .last-seen-text before applying new state.
-// - Falls back to knownUserLastSeen[username] if no explicit value given.
 function applyMessageStatusDot(username, isOnline, lastSeen = null) {
     const resolvedLastSeen = lastSeen || knownUserLastSeen[username] || null;
     document.querySelectorAll(`.message[data-username="${username}"] .username`).forEach(usernameDiv => {
@@ -5638,7 +5640,6 @@ async function updateUserStatusIndicator(username, status, lastSeen = null) {
         finalLastSeen = userData.last_seen;
     }
 
-    // 🔥 FIX: pass finalLastSeen so offline users get "Last seen X ago"
     applyMessageStatusDot(username, finalStatus === 'online', finalLastSeen);
     updateUserDirectoryStatus(username, finalStatus, finalLastSeen);
 }
@@ -5668,7 +5669,6 @@ async function updateAllMessagesFromUser(username, status, lastSeen) {
             finalStatus = userData.status; finalLastSeen = userData.last_seen;
         }
     }
-    // 🔥 FIX: pass finalLastSeen so offline users get "Last seen X ago"
     applyMessageStatusDot(username, finalStatus === 'online', finalLastSeen);
 }
 
@@ -6318,17 +6318,11 @@ function updateOnlineUsersList(onlineUsersFromBackend) {
     document.querySelectorAll('#chat-container .message[data-username]').forEach(msgEl => {
         const uname = msgEl.dataset.username;
         if (!uname || (currentUsername && uname === currentUsername)) return;
-        // 🔥 FIX: pass known last_seen so offline messages show "Last seen X ago"
         applyMessageStatusDot(uname, finalList.includes(uname), knownUserLastSeen[uname] || null);
     });
 }
 
 // 🔥 FIX: Prevent online-user list doubling.
-// Previously the loop `await`ed fetchUserProfileFromServer() *inside* each iteration,
-// so two overlapping updateSingleOnlineList() calls could interleave:
-//   call A clear → await → call B clear → call A append → call B append  ⇒ duplicates.
-// Now: pre-fetch ALL profiles via Promise.all, then clear + rebuild the DOM
-// synchronously in one tick so no two calls can interleave their DOM mutations.
 async function updateSingleOnlineList(listElementId, countElementId, onlineUsers) {
     const onlineList = document.getElementById(listElementId), onlineCount = document.getElementById(countElementId);
     if (!onlineUsers || onlineUsers.length === 0) {
@@ -6370,8 +6364,15 @@ function handleVisibilityChange() {
         fetchOnlineUsers();
     }
 }
-function handleBeforeUnload() { const username = currentUserSession?.username; if (!username) return; try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} markOfflineNow(); if (socket) socket.emit('user-away', username); }
-function handlePageHide() { const username = currentUserSession?.username; if (!username) return; try { navigator.sendBeacon('/api/presence/leave', JSON.stringify({ username })); } catch (e) {} markOfflineNow(); if (socket) socket.emit('user-away', username); }
+
+// 🔥 FACEBOOK-LIKE GRACE: Do NOT mark offline immediately when the tab closes.
+// The old code sent `/api/presence/leave` + `markOfflineNow()` + `socket.emit('user-away')`
+// on tab close, which made a user appear offline the instant they closed the tab.
+// Now we just let the presence heartbeat lapse naturally — the user stays "online"
+// for ONLINE_THRESHOLD_MS (5 min) before everyone treats them as offline.
+// (logout() still marks offline immediately — clicking Logout is explicit intent.)
+function handleBeforeUnload() { saveMessageCache(); }
+function handlePageHide() { saveMessageCache(); }
 
 function initializeSQLEditor() { const runSqlBtn = document.getElementById('run-sql'), saveSqlBtn = document.getElementById('save-sql'), clearSqlBtn = document.getElementById('clear-sql'); if (runSqlBtn) runSqlBtn.addEventListener('click', executeSQL); if (saveSqlBtn) saveSqlBtn.addEventListener('click', saveSQLQuery); if (clearSqlBtn) clearSqlBtn.addEventListener('click', clearSQLEditor); loadSavedQueries(); }
 function executeSQL() { const sqlTextarea = document.getElementById('sql-textarea'); if (!sqlTextarea) return; const query = sqlTextarea.value.trim(); if (!query) return showSQLResult('Please enter a SQL query', 'error'); const result = simulateSQLExecution(query); displaySQLResult(result); }
@@ -6816,6 +6817,6 @@ const currentUserForInit = currentUserSession?.username;
 if (currentUserForInit) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); publishPresence(); }
 document.addEventListener('click', function (e) { if (e.target.tagName === 'IMG' && e.target.closest('.message')) openZoom(e.target.src); });
 // --- END OF JAVASCRIPT CODE ---
-</script>
+        </script>
 </body>
 </html>
