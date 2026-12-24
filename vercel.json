@@ -1,20 +1,66 @@
 {
   "version": 2,
   "builds": [
-    { "src": "api/index.js", "use": "@vercel/node", "config": { "maxDuration": 30 } },
-    { "src": "public/**", "use": "@vercel/static" }
+    {
+      "src": "index.js",
+      "use": "@vercel/node",
+      "config": {
+        "maxDuration": 30
+      }
+    },
+    {
+      "src": "public/**",
+      "use": "@vercel/static"
+    }
   ],
   "routes": [
-    { "src": "/api/(.*)", "dest": "/api/index.js" },
-    { "src": "/online-users", "dest": "/api/index.js" },
-    { "src": "/health", "dest": "/api/index.js" },
-    { "src": "/uptime", "dest": "/api/index.js" },
-    { "src": "/messages", "dest": "/api/index.js" },
-    { "src": "/private-messages/(.*)", "dest": "/api/index.js" },
-    { "src": "/test-supabase", "dest": "/api/index.js" },
-    { "src": "/test-message", "dest": "/api/index.js" },
-    { "src": "/debug-all-commands", "dest": "/api/index.js" },
-    { "src": "/debug-private-messages", "dest": "/api/index.js" },
-    { "src": "/(.*)", "dest": "/public/$1" }
+    {
+      "src": "/api/(.*)",
+      "dest": "/index.js"
+    },
+    {
+      "src": "/online-users",
+      "dest": "/index.js"
+    },
+    {
+      "src": "/health",
+      "dest": "/index.js"
+    },
+    {
+      "src": "/uptime",
+      "dest": "/index.js"
+    },
+    {
+      "src": "/messages",
+      "dest": "/index.js"
+    },
+    {
+      "src": "/private-messages/(.*)",
+      "dest": "/index.js"
+    },
+    {
+      "src": "/test-supabase",
+      "dest": "/index.js"
+    },
+    {
+      "src": "/test-message",
+      "dest": "/index.js"
+    },
+    {
+      "src": "/debug-all-commands",
+      "dest": "/index.js"
+    },
+    {
+      "src": "/debug-private-messages",
+      "dest": "/index.js"
+    },
+    {
+      "src": "/",
+      "dest": "/public/index.html"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/public/$1"
+    }
   ]
 }
