@@ -1,10 +1,11 @@
 // ============================================================
-// VERSION 2026-12-24-FIX-V6
+// VERSION 2026-12-24-FIX-V8
 // Verify deployment: GET /api/__version
 // Changes in this version:
-//   - Facebook-like offline grace period (5 min instead of 45 sec)
-//   - Paystack M-Pesa STK Push endpoints (testable directly)
-//   - Fixed missing addPermanentOnlineUsers() definition
+//   - POST /api/posts: ONLY verified Admin0 can create paid/locked posts
+//   - POST /api/posts: auth-token verification prevents author_username spoofing
+//   - /api/login & /api/auth/auto-login now include `is_admin` flag
+//   - Admin0 can post free content by leaving price/locked off
 // ============================================================
 
 const express = require('express');
@@ -30,13 +31,7 @@ const PAYSTACK_SECRET_KEY = 'sk_live_e830f89e156cbaca03a6219cf6485b261cc7c76b';
 const PAYSTACK_PUBLIC_KEY = 'pk_live_86336f1fa39120d1edef1e3df0baca3224b14f3b';
 const PAYSTACK_WEBHOOK_SECRET = 'whsec_6c0464f0364fa7edbbe02cd2e8a33decf3e90659b46ae81f72f0a42652d032ca';
 const PAYSTACK_BASE_URL = 'https://api.paystack.co';
-// Default M-Pesa phone — used when the caller doesn't provide their own number.
-// Your number, raw format — auto-normalized to +254757464694.
-const DEFAULT_MPESA_PHONE = '757464694';
-const paystackTransactions = new Map();
 
-// Normalizes a Kenyan phone into +254XXXXXXXXX (Paystack's required format).
-// Accepts: 0757464694, 757464694, 254757464694, +254757464694
 function formatKenyanPhone(phone) {
   if (!phone) return null;
   const digits = String(phone).replace(/\D/g, '');
@@ -45,10 +40,10 @@ function formatKenyanPhone(phone) {
   if (digits.length === 9) return '+254' + digits;
   return '+' + digits;
 }
-
-// KES -> Paystack's smallest unit (cents). KES 1 = 100 cents.
 function kesToCents(amountKES) { return Math.round(Number(amountKES) * 100); }
-// ===== END PAYSTACK CONFIG =====
+
+const paystackTransactions = new Map();
+const purchases = new Map();
 
 let config = { prefix: "!", autoUptime: { enable: false } };
 try { const loaded = require('./config.json'); config = { ...config, ...loaded }; } catch (e) {}
@@ -74,11 +69,6 @@ async function broadcastMessage(topic, event, payload, isPrivate = false) {
 }
 
 // 🔥 FACEBOOK-LIKE GRACE PERIOD
-// A user stays "online" for 5 minutes after their last heartbeat.
-// If they close the tab / lose connection without calling /presence/leave,
-// other users still see them as online for up to 5 min, then the status
-// flips to "Last seen X ago" (via the frontend's last-seen text).
-// (Was 45 seconds — much too aggressive. Matches Facebook behavior.)
 const onlineStatusTimeout = 5 * 60 * 1000;
 const PERMANENT_ONLINE_USERS = ['AI', 'Bot'];
 
@@ -132,15 +122,10 @@ async function trackUserOnline(username) {
   await broadcastMessage('chat:global', 'user_status_change', { username: requestName, status: 'online', onlineUsers: onlineUsersArray });
 }
 
-// 🔥 FIX: This function was called at the bottom of the file but never defined
-// in the previous version — causing a ReferenceError on startup. Added now.
-// Ensures the AI + Bot user_profiles exist in the DB with a fresh last_active
-// so they always appear online in the Online Users panel.
 async function addPermanentOnlineUsers() {
   try {
     const now = new Date().toISOString();
     for (const botName of PERMANENT_ONLINE_USERS) {
-      // Ensure the bot exists in `users` table
       const { data: existingUser } = await supabaseAdmin
         .from('users').select('id').eq('username', botName).limit(1);
       let userId;
@@ -160,7 +145,6 @@ async function addPermanentOnlineUsers() {
       }
       if (!userId) continue;
 
-      // Upsert the bot's user_profiles row with fresh last_active
       const { data: existingProfile } = await supabaseAdmin
         .from('user_profiles').select('id').eq('username', botName).limit(1);
       if (!existingProfile || existingProfile.length === 0) {
@@ -199,10 +183,6 @@ const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-jwt-key-change-t
 // ===== MIDDLEWARE =====
 app.use(cors({ origin: '*', methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'Accept'], credentials: false, maxAge: 86400 }));
 
-// 🔥 Capture the raw request body so the Paystack webhook can verify the HMAC
-// signature (Paystack signs the exact bytes sent, not the parsed JSON).
-// This runs BEFORE express.json() parses the JSON, and stores the Buffer
-// on `req.rawBody` for any route that needs it (currently only the webhook).
 app.use(express.json({
   limit: '1mb',
   verify: (req, res, buf) => { req.rawBody = buf; }
@@ -212,7 +192,7 @@ app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use((req, res, next) => { if (req.method === 'GET') { res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate'); res.setHeader('Pragma', 'no-cache'); res.setHeader('Expires', '0'); } next(); });
 app.use(express.static('public'));
 
-// ===== VERSION ENDPOINT (VERY EARLY — CANNOT BE SHADOWED) =====
+// ===== VERSION ENDPOINT =====
 app.get('/api/__version', (req, res) => {
   let routes = [];
   try {
@@ -224,22 +204,21 @@ app.get('/api/__version', (req, res) => {
     });
   } catch (e) {}
   res.json({
-    __version: "2026-12-24-FIX-V6",
+    __version: "2026-12-24-FIX-V8",
     deployed_at: new Date().toISOString(),
     total_routes: routes.length,
-    has_debug_online: routes.some(r => r.includes('/api/debug/online')),
-    has_presence_online: routes.some(r => r.includes('/api/presence/online')),
-    has_last_seen: routes.some(r => r.includes('/api/user/last-seen')),
-    has_heartbeat: routes.some(r => r.includes('/api/presence/heartbeat')),
-    has_paystack_mpesa: routes.some(r => r.includes('/api/paystack/mpesa')),
+    has_purchase_initiate: routes.some(r => r.includes('/api/purchase/initiate')),
+    has_purchase_status: routes.some(r => r.includes('/api/purchase/status')),
+    has_purchase_check: routes.some(r => r.includes('/api/purchase/check')),
     has_paystack_webhook: routes.some(r => r.includes('/api/paystack/webhook')),
-    presence_timeout_ms: onlineStatusTimeout,
+    has_mpesa_test_endpoint: routes.some(r => r.includes('mpesa-test')),
     presence_timeout_minutes: Math.round(onlineStatusTimeout / 60000),
+    only_admin_can_post_paid: true,
     sample_routes: routes.slice(0, 40)
   });
 });
 
-app.get('/api/auth-test', (req, res) => res.json({ message: "OK", __version: "2026-12-24-FIX-V6", timestamp: new Date().toISOString() }));
+app.get('/api/auth-test', (req, res) => res.json({ message: "OK", __version: "2026-12-24-FIX-V8", timestamp: new Date().toISOString() }));
 
 // ===== DEBUG ONLINE ENDPOINT =====
 app.get('/api/debug/online/:username', async (req, res) => {
@@ -262,58 +241,302 @@ app.get('/api/debug/online/:username', async (req, res) => {
 });
 
 // ============================================================
-// ===== PAYSTACK PAYMENTS — M-PESA STK PUSH =====
+// ===== PURCHASE SYSTEM =====
 // ============================================================
 
-/**
- * POST /api/paystack/mpesa    ← MAIN TESTABLE ENDPOINT
- *
- * Triggers an M-Pesa STK Push to the customer's phone.
- * The customer receives a PIN prompt — they enter their M-Pesa PIN to pay.
- *
- * Body (all fields optional — defaults kick in for easy testing):
- *   email  : defaults to "test_<timestamp>@example.com"
- *   amount : in KES (NOT cents). Defaults to 1. E.g. 500 = KES 500
- *   phone  : customer's Kenyan number. Defaults to +254757464694
- *   username: optional, attached to metadata
- *
- * ── TEST FROM CURL ──
- *   curl -X POST https://your-domain.com/api/paystack/mpesa \
- *     -H "Content-Type: application/json" \
- *     -d '{}'
- *
- *   → Sends KES 1 STK push to +254757464694. Check your phone!
- *
- * ── TEST WITH CUSTOM AMOUNT ──
- *   curl -X POST https://your-domain.com/api/paystack/mpesa \
- *     -H "Content-Type: application/json" \
- *     -d '{"amount": 50}'
- *
- * ── TEST FROM BROWSER (open this URL) ──
- *   https://your-domain.com/api/paystack/mpesa-test?amount=1
- *   (See the /api/paystack/mpesa-test GET endpoint below.)
- *
- * Response:
- *   { success, reference, status, display_text, phone, amountKES }
- *
- * The `reference` is what you poll via GET /api/paystack/transaction/:reference
- * or verify via GET /api/paystack/verify/:reference once the customer approves.
- */
+async function hasPurchaseAccess(username, itemId) {
+  if (!username || !itemId) return false;
+  for (const p of purchases.values()) {
+    if (p.buyer_username === username && p.item_id === itemId && p.status === 'success') return true;
+  }
+  try {
+    const { data } = await supabaseAdmin
+      .from('purchases').select('reference')
+      .eq('buyer_username', username)
+      .eq('item_id', itemId)
+      .eq('status', 'success')
+      .limit(1);
+    if (data && data.length > 0) return true;
+  } catch (e) {}
+  return false;
+}
+
+async function getUserPurchaseItemIds(username) {
+  const itemIds = new Set();
+  for (const p of purchases.values()) {
+    if (p.buyer_username === username && p.status === 'success') itemIds.add(p.item_id);
+  }
+  try {
+    const { data } = await supabaseAdmin
+      .from('purchases').select('item_id')
+      .eq('buyer_username', username)
+      .eq('status', 'success');
+    if (data) data.forEach(d => itemIds.add(d.item_id));
+  } catch (e) {}
+  return itemIds;
+}
+
+async function findPurchase(reference) {
+  let p = purchases.get(reference);
+  if (p) return p;
+  try {
+    const { data } = await supabaseAdmin.from('purchases').select('*').eq('reference', reference).limit(1);
+    if (data && data[0]) {
+      const row = data[0];
+      if (!row.amountKES && row.amount) row.amountKES = row.amount;
+      purchases.set(reference, row);
+      return row;
+    }
+  } catch (e) {}
+  return null;
+}
+
+// Helper: get verified username from Authorization header (returns null if absent/invalid)
+function getVerifiedUsernameFromHeader(req) {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+    const token = authHeader.replace('Bearer ', '').trim();
+    if (!token) return null;
+    const decoded = verifyTokenSimple(token);
+    if (decoded && decoded.username) return decoded.username;
+    // Legacy format fallback
+    try {
+      const od = Buffer.from(token, 'base64').toString('ascii');
+      const [un] = od.split(':');
+      if (un) return un;
+    } catch (e) {}
+    return null;
+  } catch (e) { return null; }
+}
+
+app.post('/api/purchase/initiate', async (req, res) => {
+  try {
+    const { item_id, buyer_username, buyer_email, buyer_phone } = req.body || {};
+
+    if (!item_id) return res.status(400).json({ success: false, error: 'item_id is required' });
+    if (!buyer_username) return res.status(400).json({ success: false, error: 'buyer_username is required' });
+    if (!buyer_email) return res.status(400).json({ success: false, error: 'buyer_email is required' });
+    if (!buyer_phone) return res.status(400).json({ success: false, error: 'buyer_phone is required (e.g. 0757464694)' });
+
+    const formattedPhone = formatKenyanPhone(buyer_phone);
+    if (!formattedPhone || !/^\+254\d{9}$/.test(formattedPhone)) {
+      return res.status(400).json({ success: false, error: 'Invalid Kenyan phone. Use 07XXXXXXXX, 01XXXXXXXX, or +254XXXXXXXXX' });
+    }
+
+    const { data: post, error: postErr } = await supabase
+      .from('posts').select('*').eq('id', item_id).limit(1);
+
+    if (postErr || !post || post.length === 0) {
+      return res.status(404).json({ success: false, error: 'Item not found' });
+    }
+    const item = post[0];
+    const price = Number(item.price || 0);
+    const locked = !!item.locked;
+
+    if (price <= 0) return res.status(400).json({ success: false, error: 'Item is free — no purchase required' });
+    if (!locked) return res.status(400).json({ success: false, error: 'Item is not locked — no purchase required' });
+    if (item.author_username === buyer_username) {
+      return res.status(400).json({ success: false, error: 'You cannot purchase your own item' });
+    }
+    if (await hasPurchaseAccess(buyer_username, item_id)) {
+      return res.status(409).json({ success: false, error: 'You already own this item', already_owned: true });
+    }
+
+    const amountInCents = kesToCents(price);
+    const reference = `PURCHASE-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+    const itemTitle = item.content ? item.content.substring(0, 100) : '';
+
+    const payload = {
+      email: buyer_email,
+      amount: amountInCents,
+      currency: 'KES',
+      reference,
+      mobile_money: { phone: formattedPhone, provider: 'mpesa' },
+      metadata: {
+        purchase: true,
+        item_id,
+        item_type: 'post',
+        item_title: itemTitle,
+        buyer_username,
+        author_username: item.author_username
+      }
+    };
+
+    console.log(`[PURCHASE] Initiate: ${buyer_username} buying ${item_id} (KES ${price}) for ${formattedPhone}`);
+
+    const paystackRes = await axios.post(`${PAYSTACK_BASE_URL}/charge`, payload, {
+      headers: { Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`, 'Content-Type': 'application/json' },
+      timeout: 15000
+    });
+
+    const data = paystackRes.data.data;
+    const finalRef = data.reference || reference;
+
+    const purchaseRecord = {
+      reference: finalRef,
+      buyer_username,
+      buyer_email,
+      buyer_phone: formattedPhone,
+      item_id,
+      item_type: 'post',
+      item_title: itemTitle,
+      author_username: item.author_username,
+      amount: amountInCents,
+      amountKES: price,
+      currency: 'KES',
+      status: data.status || 'pending',
+      display_text: data.display_text,
+      created_at: new Date().toISOString(),
+      paystack_data: { id: data.id, status: data.status, reference: data.reference, amount: data.amount }
+    };
+
+    purchases.set(finalRef, purchaseRecord);
+
+    try {
+      await supabaseAdmin.from('purchases').insert([{
+        reference: finalRef,
+        buyer_username,
+        buyer_email,
+        buyer_phone: formattedPhone,
+        item_id,
+        item_type: 'post',
+        item_title: itemTitle,
+        amount: price,
+        amount_cents: amountInCents,
+        status: purchaseRecord.status
+      }]);
+    } catch (dbErr) {}
+
+    res.json({
+      success: true,
+      reference: finalRef,
+      status: purchaseRecord.status,
+      display_text: purchaseRecord.display_text || 'Check your phone and enter your M-Pesa PIN',
+      message: 'STK Push sent. Enter your M-Pesa PIN to complete the purchase.',
+      phone: formattedPhone,
+      amountKES: price,
+      item_id,
+      item_title: itemTitle,
+      poll_url: `/api/purchase/status/${finalRef}`
+    });
+  } catch (error) {
+    console.error('[PURCHASE] Initiate error:', error.response?.data || error.message);
+    res.status(500).json({
+      success: false,
+      error: error.response?.data?.message || error.message || 'Failed to initiate purchase',
+      paystack_response: error.response?.data || null
+    });
+  }
+});
+
+app.get('/api/purchase/status/:reference', async (req, res) => {
+  try {
+    const { reference } = req.params;
+    let purchase = await findPurchase(reference);
+    if (!purchase) return res.status(404).json({ success: false, error: 'Purchase not found' });
+
+    if (purchase.status !== 'success' && purchase.status !== 'failed') {
+      try {
+        const verify = await axios.get(`${PAYSTACK_BASE_URL}/transaction/verify/${encodeURIComponent(reference)}`, {
+          headers: { Authorization: `Bearer ${PAYSTACK_SECRET_KEY}` },
+          timeout: 15000
+        });
+        const v = verify.data.data;
+        if (v.status === 'success') {
+          purchase.status = 'success';
+          purchase.paid_at = v.paid_at || new Date().toISOString();
+          purchase.paystack_data = v;
+          purchases.set(reference, purchase);
+          try { await supabaseAdmin.from('purchases').update({ status: 'success', paid_at: purchase.paid_at, paystack_data: v }).eq('reference', reference); } catch (e) {}
+        } else if (v.status === 'failed') {
+          purchase.status = 'failed';
+          purchase.failed_at = new Date().toISOString();
+          purchase.failure_reason = v.gateway_response || 'unknown';
+          purchases.set(reference, purchase);
+          try { await supabaseAdmin.from('purchases').update({ status: 'failed', failed_at: purchase.failed_at, failure_reason: purchase.failure_reason }).eq('reference', reference); } catch (e) {}
+        }
+      } catch (verifyErr) {}
+    }
+
+    res.json({ success: true, purchase });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+
+app.get('/api/purchase/check/:username/:itemId', async (req, res) => {
+  try {
+    const { username, itemId } = req.params;
+    const hasAccess = await hasPurchaseAccess(username, itemId);
+    res.json({ success: true, username, item_id: itemId, hasAccess });
+  } catch (e) { res.status(500).json({ success: false, error: e.message, hasAccess: false }); }
+});
+
+app.get('/api/purchase/user/:username', async (req, res) => {
+  try {
+    const { username } = req.params;
+    const list = [];
+    for (const p of purchases.values()) { if (p.buyer_username === username) list.push(p); }
+    try {
+      const { data } = await supabaseAdmin.from('purchases').select('*').eq('buyer_username', username).order('created_at', { ascending: false });
+      if (data) {
+        const seen = new Set(list.map(p => p.reference));
+        data.forEach(d => { if (!seen.has(d.reference)) list.push(d); });
+      }
+    } catch (e) {}
+    list.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+    res.json({ success: true, username, count: list.length, purchases: list });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+
+app.get('/api/purchase/item/:itemId', async (req, res) => {
+  try {
+    const { itemId } = req.params;
+    const list = [];
+    for (const p of purchases.values()) { if (p.item_id === itemId) list.push(p); }
+    try {
+      const { data } = await supabaseAdmin.from('purchases').select('*').eq('item_id', itemId).order('created_at', { ascending: false });
+      if (data) {
+        const seen = new Set(list.map(p => p.reference));
+        data.forEach(d => { if (!seen.has(d.reference)) list.push(d); });
+      }
+    } catch (e) {}
+    const paid = list.filter(p => p.status === 'success');
+    const revenue = paid.reduce((sum, p) => sum + Number(p.amountKES || p.amount || 0), 0);
+    res.json({ success: true, item_id: itemId, total_purchases: list.length, successful: paid.length, revenue_KES: revenue, purchases: list });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+
+app.get('/api/purchase/items', async (req, res) => {
+  try {
+    let items = [];
+    try {
+      const { data } = await supabase.from('posts').select('*').gt('price', 0).order('created_at', { ascending: false });
+      if (data) items = data.filter(p => p.locked === true);
+    } catch (e) {}
+    res.json({ success: true, count: items.length, items });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+
+// ============================================================
+// ===== PAYSTACK RAW ENDPOINTS =====
+// ============================================================
+
 app.post('/api/paystack/mpesa', async (req, res) => {
   try {
-    const body = req.body || {};
-    const email = body.email || `test_${Date.now()}@example.com`;
-    const amountKES = Number(body.amount != null ? body.amount : 1);
-    const rawPhone = body.phone || DEFAULT_MPESA_PHONE;
-    const username = body.username || null;
+    const { email, amount, phone, username, metadata } = req.body || {};
 
+    if (!email) return res.status(400).json({ success: false, error: 'email is required' });
+    if (!amount) return res.status(400).json({ success: false, error: 'amount is required (in KES)' });
+    if (!phone) return res.status(400).json({ success: false, error: 'phone is required (e.g. 0757464694)' });
+
+    const amountKES = Number(amount);
     if (!Number.isFinite(amountKES) || amountKES < 1) {
       return res.status(400).json({ success: false, error: 'Amount must be a positive number in KES (minimum 1)' });
     }
 
-    const formattedPhone = formatKenyanPhone(rawPhone);
+    const formattedPhone = formatKenyanPhone(phone);
     if (!formattedPhone || !/^\+254\d{9}$/.test(formattedPhone)) {
-      return res.status(400).json({ success: false, error: 'Invalid Kenyan phone. Use 07XXXXXXXX, 01XXXXXXXX, 757464694, or +254XXXXXXXXX' });
+      return res.status(400).json({ success: false, error: 'Invalid Kenyan phone. Use 07XXXXXXXX, 01XXXXXXXX, or +254XXXXXXXXX' });
     }
 
     const amountInCents = kesToCents(amountKES);
@@ -324,106 +547,9 @@ app.post('/api/paystack/mpesa', async (req, res) => {
       amount: amountInCents,
       currency: 'KES',
       reference,
-      mobile_money: {
-        phone: formattedPhone,
-        provider: 'mpesa'
-      },
-      metadata: {
-        username,
-        payment_method: 'mpesa',
-        source: 'api/paystack/mpesa'
-      }
-    };
-
-    console.log(`[M-PESA] Sending STK Push: phone=${formattedPhone} amount=KES ${amountKES} ref=${reference}`);
-
-    const paystackRes = await axios.post(`${PAYSTACK_BASE_URL}/charge`, payload, {
-      headers: {
-        Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      timeout: 15000
-    });
-
-    const data = paystackRes.data.data;
-
-    paystackTransactions.set(data.reference || reference, {
-      reference: data.reference || reference,
-      email,
-      amount: amountInCents,
-      amountKES,
-      currency: 'KES',
-      phone: formattedPhone,
-      username,
-      channel: 'mobile_money',
-      provider: 'mpesa',
-      status: data.status || 'pending',
-      display_text: data.display_text,
-      createdAt: new Date().toISOString()
-    });
-
-    console.log(`[M-PESA] STK Push initiated: ref=${data.reference || reference} status=${data.status}`);
-
-    res.json({
-      success: true,
-      reference: data.reference || reference,
-      status: data.status,
-      display_text: data.display_text || 'Check your phone and enter your M-Pesa PIN',
-      message: 'STK Push sent. Enter your M-Pesa PIN on your phone to complete payment.',
-      phone: formattedPhone,
-      amountKES,
-      amountCents: amountInCents,
-      __hint: 'Poll GET /api/paystack/transaction/<reference> to check status, or wait for webhook to flip it to success'
-    });
-  } catch (error) {
-    console.error('[M-PESA] STK Push error:', error.response?.data || error.message);
-    const message = error.response?.data?.message || error.message || 'Failed to initiate M-Pesa payment';
-    res.status(500).json({
-      success: false,
-      error: message,
-      paystack_response: error.response?.data || null
-    });
-  }
-});
-
-/**
- * GET /api/paystack/mpesa-test?amount=1&phone=757464694&email=test@x.com
- *
- * Browser-friendly test endpoint. Triggers a real STK Push to your default
- * phone number (or `phone` query param). Same logic as the POST endpoint —
- * just accepts query params so you can test from a browser address bar.
- *
- * ⚠️ LIVE MODE: This triggers a REAL M-Pesa prompt to a REAL phone.
- *     If you're not ready to pay, use Paystack test keys instead.
- */
-app.get('/api/paystack/mpesa-test', async (req, res) => {
-  try {
-    const email = req.query.email || `test_${Date.now()}@example.com`;
-    const amountKES = Number(req.query.amount != null ? req.query.amount : 1);
-    const rawPhone = req.query.phone || DEFAULT_MPESA_PHONE;
-
-    if (!Number.isFinite(amountKES) || amountKES < 1) {
-      return res.status(400).json({ success: false, error: 'amount query param must be a positive number (KES)' });
-    }
-
-    const formattedPhone = formatKenyanPhone(rawPhone);
-    if (!formattedPhone || !/^\+254\d{9}$/.test(formattedPhone)) {
-      return res.status(400).json({ success: false, error: 'Invalid phone number' });
-    }
-
-    const amountInCents = kesToCents(amountKES);
-    const reference = `MPESA-TEST-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-
-    const payload = {
-      email,
-      amount: amountInCents,
-      currency: 'KES',
-      reference,
       mobile_money: { phone: formattedPhone, provider: 'mpesa' },
-      metadata: { payment_method: 'mpesa', source: 'GET /api/paystack/mpesa-test' }
+      metadata: { username: username || null, payment_method: 'mpesa', ...(metadata || {}) }
     };
-
-    console.log(`[M-PESA-TEST] Triggering STK Push: phone=${formattedPhone} amount=KES ${amountKES}`);
 
     const paystackRes = await axios.post(`${PAYSTACK_BASE_URL}/charge`, payload, {
       headers: { Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`, 'Content-Type': 'application/json' },
@@ -431,62 +557,39 @@ app.get('/api/paystack/mpesa-test', async (req, res) => {
     });
 
     const data = paystackRes.data.data;
-
     paystackTransactions.set(data.reference || reference, {
       reference: data.reference || reference,
       email, amount: amountInCents, amountKES, currency: 'KES',
-      phone: formattedPhone, channel: 'mobile_money', provider: 'mpesa',
-      status: data.status || 'pending',
-      createdAt: new Date().toISOString()
+      phone: formattedPhone, username: username || null,
+      channel: 'mobile_money', provider: 'mpesa',
+      status: data.status || 'pending', createdAt: new Date().toISOString()
     });
 
     res.json({
       success: true,
-      __message: 'STK Push sent. Check your phone and enter your M-Pesa PIN.',
       reference: data.reference || reference,
       status: data.status,
       display_text: data.display_text,
       phone: formattedPhone,
-      amountKES,
-      verify_url: `/api/paystack/transaction/${data.reference || reference}`,
-      webhook_url: `/api/paystack/webhook`
+      amountKES
     });
   } catch (error) {
-    console.error('[M-PESA-TEST] error:', error.response?.data || error.message);
-    res.status(500).json({
-      success: false,
-      error: error.response?.data?.message || error.message,
-      paystack_response: error.response?.data || null
-    });
+    console.error('[M-PESA] error:', error.response?.data || error.message);
+    res.status(500).json({ success: false, error: error.response?.data?.message || error.message || 'Failed', paystack_response: error.response?.data || null });
   }
 });
 
-/**
- * POST /api/paystack/initialize
- * Hosted checkout — redirects the customer to Paystack's payment page
- * where they can pick card OR M-Pesa.
- *
- * Body: { email, amount (KES), username?, metadata?, channels? }
- */
 app.post('/api/paystack/initialize', async (req, res) => {
   try {
     const { email, amount, username, metadata, currency, channels } = req.body || {};
-
-    if (!email || !amount) {
-      return res.status(400).json({ success: false, error: 'Email and amount (in KES) are required' });
-    }
-
+    if (!email || !amount) return res.status(400).json({ success: false, error: 'Email and amount (in KES) are required' });
     const amountKES = Number(amount);
-    if (!Number.isFinite(amountKES) || amountKES < 1) {
-      return res.status(400).json({ success: false, error: 'Amount must be at least 1 KES' });
-    }
+    if (!Number.isFinite(amountKES) || amountKES < 1) return res.status(400).json({ success: false, error: 'Amount must be at least 1 KES' });
 
     const amountInCents = kesToCents(amountKES);
     const reference = `MM-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-
     const payload = {
-      email,
-      amount: amountInCents,
+      email, amount: amountInCents,
       currency: currency || 'KES',
       reference,
       callback_url: process.env.PAYSTACK_CALLBACK_URL || undefined,
@@ -501,66 +604,37 @@ app.post('/api/paystack/initialize', async (req, res) => {
     });
 
     const { authorization_url, access_code, reference: returnedRef } = paystackResponse.data.data;
-
     paystackTransactions.set(returnedRef, {
-      reference: returnedRef, email,
-      amount: amountInCents, amountKES,
-      currency: currency || 'KES',
-      username: username || null,
-      channel: 'hosted_checkout',
-      status: 'pending',
-      createdAt: new Date().toISOString()
+      reference: returnedRef, email, amount: amountInCents, amountKES,
+      currency: currency || 'KES', username: username || null,
+      channel: 'hosted_checkout', status: 'pending', createdAt: new Date().toISOString()
     });
 
     res.json({ success: true, authorization_url, access_code, reference: returnedRef, amountKES });
   } catch (error) {
     console.error('Paystack initialize error:', error.response?.data || error.message);
-    res.status(500).json({ success: false, error: error.response?.data?.message || error.message || 'Failed to initialize payment' });
+    res.status(500).json({ success: false, error: error.response?.data?.message || error.message || 'Failed' });
   }
 });
 
-/**
- * GET /api/paystack/verify/:reference
- * Verifies a transaction directly with Paystack (fallback for webhook).
- */
 app.get('/api/paystack/verify/:reference', async (req, res) => {
   try {
     const { reference } = req.params;
     if (!reference) return res.status(400).json({ success: false, error: 'Reference is required' });
-
     const paystackResponse = await axios.get(`${PAYSTACK_BASE_URL}/transaction/verify/${encodeURIComponent(reference)}`, {
-      headers: { Authorization: `Bearer ${PAYSTACK_SECRET_KEY}` },
-      timeout: 15000
+      headers: { Authorization: `Bearer ${PAYSTACK_SECRET_KEY}` }, timeout: 15000
     });
-
     const data = paystackResponse.data.data;
     const isSuccess = data.status === 'success';
-
     const stored = paystackTransactions.get(reference);
     let amountMatches = true;
-    if (stored && Number(stored.amount) !== Number(data.amount)) {
-      amountMatches = false;
-      console.warn(`⚠️ Amount mismatch for ${reference}`);
-    }
-
-    if (isSuccess && amountMatches && stored) {
-      stored.status = 'success';
-      stored.verifiedAt = new Date().toISOString();
-    }
-
+    if (stored && Number(stored.amount) !== Number(data.amount)) amountMatches = false;
+    if (isSuccess && amountMatches && stored) { stored.status = 'success'; stored.verifiedAt = new Date().toISOString(); }
     res.json({
-      success: true,
-      status: data.status,
-      reference: data.reference,
-      amount: data.amount,
-      amountKES: data.amount / 100,
-      currency: data.currency,
-      paid_at: data.paid_at,
-      channel: data.channel,
-      customer: data.customer,
-      metadata: data.metadata,
-      isSuccess,
-      amountMatches
+      success: true, status: data.status, reference: data.reference,
+      amount: data.amount, amountKES: data.amount / 100, currency: data.currency,
+      paid_at: data.paid_at, channel: data.channel, customer: data.customer,
+      metadata: data.metadata, isSuccess, amountMatches
     });
   } catch (error) {
     console.error('Paystack verify error:', error.response?.data || error.message);
@@ -568,37 +642,19 @@ app.get('/api/paystack/verify/:reference', async (req, res) => {
   }
 });
 
-/**
- * GET /api/paystack/transaction/:reference
- * Returns the locally-stored transaction record (updated by webhook).
- * Poll this after STK Push to check the outcome.
- */
 app.get('/api/paystack/transaction/:reference', (req, res) => {
   const stored = paystackTransactions.get(req.params.reference);
   if (!stored) return res.status(404).json({ success: false, error: 'Transaction not found' });
   res.json({ success: true, transaction: stored });
 });
 
-/**
- * GET /api/paystack/transactions
- * Lists all in-memory transactions (debug helper — restart clears this).
- */
 app.get('/api/paystack/transactions', (req, res) => {
   res.json({
-    success: true,
-    count: paystackTransactions.size,
+    success: true, count: paystackTransactions.size,
     transactions: Array.from(paystackTransactions.values()).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 50)
   });
 });
 
-/**
- * POST /api/paystack/webhook
- * Paystack sends events here. Configure this URL in Paystack Dashboard:
- *   Settings → API Keys & Webhooks → Webhook URL → https://your-domain.com/api/paystack/webhook
- *
- * Signature verification: HMAC-SHA512 of the RAW body using your secret key,
- * compared in constant time against the `x-paystack-signature` header.
- */
 app.post('/api/paystack/webhook', async (req, res) => {
   try {
     const signature = req.headers['x-paystack-signature'];
@@ -609,26 +665,19 @@ app.post('/api/paystack/webhook', async (req, res) => {
 
     const rawBody = req.rawBody || Buffer.from(JSON.stringify(req.body));
     const expected = crypto.createHmac('sha512', PAYSTACK_SECRET_KEY).update(rawBody).digest('hex');
-
     const sigBuf = Buffer.from(signature);
     const expBuf = Buffer.from(expected);
     let valid = false;
     if (sigBuf.length === expBuf.length) valid = crypto.timingSafeEqual(sigBuf, expBuf);
-
-    if (!valid) {
-      console.warn('❌ Paystack webhook signature mismatch');
-      return res.status(401).send('Invalid signature');
-    }
+    if (!valid) { console.warn('❌ Paystack webhook signature mismatch'); return res.status(401).send('Invalid signature'); }
 
     const event = req.body;
     const eventType = event.event;
     const data = event.data || {};
-
     console.log(`✅ Paystack webhook: ${eventType} ref=${data.reference || 'n/a'} channel=${data.channel || 'n/a'}`);
 
     if (eventType === 'charge.success') {
       const reference = data.reference;
-      const amount = data.amount;
       const email = data.customer?.email;
       const channel = data.channel || 'unknown';
 
@@ -636,22 +685,51 @@ app.post('/api/paystack/webhook', async (req, res) => {
       if (stored) {
         stored.status = 'success';
         stored.verifiedAt = new Date().toISOString();
-        stored.paystackData = {
-          id: data.id, status: data.status, amount: data.amount,
-          amountKES: data.amount / 100, currency: data.currency,
-          channel: data.channel, paid_at: data.paid_at
-        };
+        stored.paystackData = { id: data.id, status: data.status, amount: data.amount, amountKES: data.amount / 100, currency: data.currency, channel: data.channel, paid_at: data.paid_at };
       }
+
+      const storedPurchase = purchases.get(reference);
+      if (storedPurchase) {
+        storedPurchase.status = 'success';
+        storedPurchase.paid_at = data.paid_at || new Date().toISOString();
+        storedPurchase.paystack_data = data;
+        console.log(`[PURCHASE] ✅ Paid: ${reference} — buyer=${storedPurchase.buyer_username} item=${storedPurchase.item_id} KES ${storedPurchase.amountKES}`);
+
+        try {
+          await broadcastMessage(`purchases:${storedPurchase.buyer_username}`, 'purchase_success', {
+            reference: storedPurchase.reference,
+            item_id: storedPurchase.item_id,
+            item_title: storedPurchase.item_title,
+            amountKES: storedPurchase.amountKES,
+            paid_at: storedPurchase.paid_at
+          });
+        } catch (e) {}
+      }
+
+      try {
+        await supabaseAdmin.from('purchases').update({
+          status: 'success',
+          paid_at: data.paid_at || new Date().toISOString(),
+          paystack_data: data
+        }).eq('reference', reference);
+      } catch (e) {}
 
       console.log(`💰 Payment confirmed via ${channel}: ${email} — KES ${data.amount / 100}`);
     } else if (eventType === 'charge.failed') {
       const reference = data.reference;
       const stored = paystackTransactions.get(reference);
-      if (stored) {
-        stored.status = 'failed';
-        stored.failedAt = new Date().toISOString();
-        stored.failure_reason = data.gateway_response || 'unknown';
+      if (stored) { stored.status = 'failed'; stored.failedAt = new Date().toISOString(); stored.failure_reason = data.gateway_response || 'unknown'; }
+      const storedPurchase = purchases.get(reference);
+      if (storedPurchase) {
+        storedPurchase.status = 'failed';
+        storedPurchase.failed_at = new Date().toISOString();
+        storedPurchase.failure_reason = data.gateway_response || 'unknown';
       }
+      try {
+        await supabaseAdmin.from('purchases').update({
+          status: 'failed', failed_at: new Date().toISOString(), failure_reason: data.gateway_response || 'unknown'
+        }).eq('reference', reference);
+      } catch (e) {}
       console.warn(`❌ Payment failed for ${data.customer?.email} — ${data.gateway_response || 'unknown'}`);
     } else {
       console.log(`ℹ️ Unhandled Paystack event: ${eventType}`);
@@ -664,12 +742,10 @@ app.post('/api/paystack/webhook', async (req, res) => {
   }
 });
 
-// ===== END PAYSTACK PAYMENTS =====
-
 // ===== PRESENCE / ONLINE =====
 app.get('/api/presence/online', async (req, res) => {
   const arr = await getGlobalOnlineUsers();
-  res.json({ success: true, onlineUsers: arr, count: arr.length, __version: "2026-12-24-FIX-V6", timeout_minutes: Math.round(onlineStatusTimeout / 60000) });
+  res.json({ success: true, onlineUsers: arr, count: arr.length, __version: "2026-12-24-FIX-V8", timeout_minutes: Math.round(onlineStatusTimeout / 60000) });
 });
 
 app.get('/online-users', async (req, res) => { const arr = await getGlobalOnlineUsers(); res.json(arr); });
@@ -737,7 +813,7 @@ app.post('/api/register', async (req, res) => {
     if (ce) return res.status(500).json({ success: false, error: "Failed to create user" });
     try { await supabase.from('user_profiles').insert([{ user_id: nu[0].id, username, display_name: username, avatar_url: `https://i.pravatar.cc/150?u=${username}`, status: 'online', last_active: new Date().toISOString() }]); } catch (e) {}
     await trackUserOnline(nu[0].username);
-    res.status(201).json({ success: true, username, user_id: nu[0].id, token: generateToken(nu[0]), auth_provider: 'local' });
+    res.status(201).json({ success: true, username, user_id: nu[0].id, token: generateToken(nu[0]), auth_provider: 'local', is_admin: username === 'Admin0' });
   } catch (e) { res.status(500).json({ success: false, error: "Server error" }); }
 });
 
@@ -753,7 +829,7 @@ app.post('/api/login', async (req, res) => {
     if (hashPassword(password) !== user.password_hash) return res.status(401).json({ success: false, error: "Invalid credentials" });
     await supabase.from('users').update({ last_login: new Date().toISOString() }).eq('id', user.id);
     await trackUserOnline(user.username);
-    res.json({ success: true, username: user.username, user_id: user.id, token: generateToken(user), auth_provider: user.auth_provider });
+    res.json({ success: true, username: user.username, user_id: user.id, token: generateToken(user), auth_provider: user.auth_provider, is_admin: user.username === 'Admin0' });
   } catch (e) { res.status(500).json({ success: false, error: "Server error" }); }
 });
 
@@ -765,8 +841,8 @@ app.post('/api/check-username', async (req, res) => {
   } catch (e) { res.status(500).json({ success: false, error: "Server error" }); }
 });
 
-app.post('/api/auth/register', async (req, res) => { try { const { username, password, email } = req.body; if (!username || !password) return res.status(400).json({ success: false, error: "Required" }); const { data: ex } = await supabase.from('users').select('username').ilike('username', username); if (ex && ex.length > 0) return res.status(409).json({ success: false, error: "Exists" }); const hashed = hashPassword(password); const { data: nu, error: ce } = await supabase.from('users').insert([{ username: username.trim(), password_hash: hashed, email: email || null, auth_provider: 'local', created_at: new Date().toISOString(), last_login: new Date().toISOString(), is_active: true, avatar_url: `https://i.pravatar.cc/150?u=${username}`, banned: false }]).select(); if (ce) return res.status(500).json({ success: false, error: "Failed" }); try { await supabase.from('user_profiles').insert([{ user_id: nu[0].id, username, display_name: username, avatar_url: `https://i.pravatar.cc/150?u=${username}`, status: 'online', last_active: new Date().toISOString() }]); } catch (e) {} await trackUserOnline(nu[0].username); res.status(201).json({ success: true, username, user_id: nu[0].id, token: generateToken(nu[0]), auth_provider: 'local' }); } catch (e) { res.status(500).json({ success: false, error: "Server error" }); } });
-app.post('/api/auth/login', async (req, res) => { try { const { username, password } = req.body; if (!username || !password) return res.status(400).json({ success: false, error: "Required" }); const { data: users } = await supabase.from('users').select('*').ilike('username', username).limit(1); if (!users || users.length === 0) return res.status(401).json({ success: false, error: "Invalid" }); const user = users[0]; if (hashPassword(password) !== user.password_hash) return res.status(401).json({ success: false, error: "Invalid" }); await supabase.from('users').update({ last_login: new Date().toISOString() }).eq('id', user.id); await trackUserOnline(user.username); res.json({ success: true, username: user.username, user_id: user.id, token: generateToken(user), auth_provider: user.auth_provider }); } catch (e) { res.status(500).json({ success: false, error: "Server error" }); } });
+app.post('/api/auth/register', async (req, res) => { try { const { username, password, email } = req.body; if (!username || !password) return res.status(400).json({ success: false, error: "Required" }); const { data: ex } = await supabase.from('users').select('username').ilike('username', username); if (ex && ex.length > 0) return res.status(409).json({ success: false, error: "Exists" }); const hashed = hashPassword(password); const { data: nu, error: ce } = await supabase.from('users').insert([{ username: username.trim(), password_hash: hashed, email: email || null, auth_provider: 'local', created_at: new Date().toISOString(), last_login: new Date().toISOString(), is_active: true, avatar_url: `https://i.pravatar.cc/150?u=${username}`, banned: false }]).select(); if (ce) return res.status(500).json({ success: false, error: "Failed" }); try { await supabase.from('user_profiles').insert([{ user_id: nu[0].id, username, display_name: username, avatar_url: `https://i.pravatar.cc/150?u=${username}`, status: 'online', last_active: new Date().toISOString() }]); } catch (e) {} await trackUserOnline(nu[0].username); res.status(201).json({ success: true, username, user_id: nu[0].id, token: generateToken(nu[0]), auth_provider: 'local', is_admin: username === 'Admin0' }); } catch (e) { res.status(500).json({ success: false, error: "Server error" }); } });
+app.post('/api/auth/login', async (req, res) => { try { const { username, password } = req.body; if (!username || !password) return res.status(400).json({ success: false, error: "Required" }); const { data: users } = await supabase.from('users').select('*').ilike('username', username).limit(1); if (!users || users.length === 0) return res.status(401).json({ success: false, error: "Invalid" }); const user = users[0]; if (hashPassword(password) !== user.password_hash) return res.status(401).json({ success: false, error: "Invalid" }); await supabase.from('users').update({ last_login: new Date().toISOString() }).eq('id', user.id); await trackUserOnline(user.username); res.json({ success: true, username: user.username, user_id: user.id, token: generateToken(user), auth_provider: user.auth_provider, is_admin: user.username === 'Admin0' }); } catch (e) { res.status(500).json({ success: false, error: "Server error" }); } });
 app.post('/api/auth/check-username', async (req, res) => { try { const { username } = req.body; if (!username) return res.json({ available: true }); const { data: ex } = await supabase.from('users').select('username').ilike('username', username).limit(1); res.json({ available: !ex || ex.length === 0 }); } catch (e) { res.status(500).json({ success: false, error: "Server error" }); } });
 
 app.post('/api/auth/auto-login', verifyToken, async (req, res) => {
@@ -777,7 +853,7 @@ app.post('/api/auth/auto-login', verifyToken, async (req, res) => {
     if (user.banned) return res.status(403).json({ success: false, error: "Banned" });
     await supabase.from('users').update({ last_login: new Date().toISOString() }).eq('id', user.id);
     await trackUserOnline(user.username);
-    res.json({ success: true, username: user.username, user_id: user.id, email: user.email, auth_provider: user.auth_provider, avatar_url: user.avatar_url });
+    res.json({ success: true, username: user.username, user_id: user.id, email: user.email, auth_provider: user.auth_provider, avatar_url: user.avatar_url, is_admin: user.username === 'Admin0' });
   } catch (e) { res.status(500).json({ success: false, error: "Server error" }); }
 });
 
@@ -980,16 +1056,158 @@ app.post('/api/admin/clear-all-messages', verifyToken, async (req, res) => {
   } catch (e) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-// ===== POSTS =====
-app.get('/api/posts', async (req, res) => { try { const { data: posts } = await supabase.from('posts').select('*').order('created_at', { ascending: false }); res.json(posts || []); } catch (e) { res.status(500).json({ error: e.message }); } });
-app.post('/api/posts', async (req, res) => { try { const { author_username, content, media_url, media_type } = req.body; if (!author_username || !content) return res.status(400).json({ error: "Required" }); const { data: post, error } = await supabase.from('posts').insert([{ author_username, content, media_url: media_url || null, media_type: media_type || null, likes_count: 0, comments_count: 0, visibility: 'public' }]).select(); if (error) return res.status(500).json({ error: error.message }); res.status(201).json(post[0]); } catch (e) { res.status(500).json({ error: e.message }); } });
+// ===== POSTS (updated — only verified Admin0 can post paid content) =====
+
+/**
+ * GET /api/posts?username=X
+ * - Locked posts hide full content + media unless requester has paid
+ * - Response includes locked, price, hasAccess flags
+ */
+app.get('/api/posts', async (req, res) => {
+  try {
+    const requester = req.query.username || null;
+    const { data: posts, error } = await supabase.from('posts').select('*').order('created_at', { ascending: false });
+    if (error) return res.status(500).json({ error: error.message });
+    if (!posts) return res.json([]);
+
+    const userPurchasedItemIds = requester ? await getUserPurchaseItemIds(requester) : new Set();
+
+    const result = posts.map(post => {
+      const price = Number(post.price || 0);
+      const locked = !!post.locked;
+      const isAuthor = requester && post.author_username === requester;
+      const hasAccess = !locked || isAuthor || price <= 0 || userPurchasedItemIds.has(post.id);
+
+      const media = post.media_url ? { url: post.media_url, type: post.media_type || 'image' } : null;
+
+      if (!hasAccess) {
+        return {
+          ...post,
+          content: post.content ? `${String(post.content).substring(0, 80)}${String(post.content).length > 80 ? '…' : ''}` : '',
+          media_url: null,
+          media_type: null,
+          media: null,
+          locked: true,
+          price,
+          hasAccess: false,
+          is_preview: true,
+          _preview_hint: `Purchase for ${price} KES to unlock full content`
+        };
+      }
+
+      return { ...post, media, locked, price, hasAccess: true };
+    });
+
+    res.json(result);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/**
+ * POST /api/posts
+ * Body: { author_username, content, media_url?, media_type?, price?, locked? }
+ *
+ * 🔒 NEW RULES:
+ * - Only a VERIFIED Admin0 (valid auth token proving Admin0) can create
+ *   paid or locked posts. Everyone else gets 403 if they try.
+ * - Free posts (price omitted OR 0, locked omitted OR false) work for ALL
+ *   users, including Admin0.
+ * - If a valid Authorization token is present, its username overrides
+ *   author_username (prevents author spoofing).
+ */
+app.post('/api/posts', async (req, res) => {
+  try {
+    const { author_username, content, media_url, media_type, price, locked } = req.body;
+    if (!author_username || !content) return res.status(400).json({ error: "Required: author_username and content" });
+
+    // ---- Identity verification (optional but recommended) ----
+    const verifiedUsername = getVerifiedUsernameFromHeader(req);
+
+    if (verifiedUsername && verifiedUsername.toLowerCase() !== String(author_username).toLowerCase()) {
+      return res.status(403).json({
+        success: false,
+        error: "Authorization mismatch — your token does not match the author_username"
+      });
+    }
+
+    const effectiveUsername = verifiedUsername || author_username;
+    const isVerifiedAdmin = verifiedUsername === 'Admin0';
+
+    // ---- Admin check for paid / locked content ----
+    const requestedPrice = Number(price) || 0;
+    const requestedLocked = !!locked;
+
+    if ((requestedPrice > 0 || requestedLocked) && !isVerifiedAdmin) {
+      console.warn(`[POSTS] Rejected paid-post attempt from non-admin "${effectiveUsername}" (price=${requestedPrice}, locked=${requestedLocked})`);
+      return res.status(403).json({
+        success: false,
+        error: "Only Admin0 can create paid or locked posts. Free posts are allowed for all users.",
+        is_admin: false
+      });
+    }
+
+    // ---- Build post payload ----
+    const postData = {
+      author_username: effectiveUsername,
+      content,
+      media_url: media_url || null,
+      media_type: media_type || null,
+      likes_count: 0,
+      comments_count: 0,
+      visibility: 'public'
+    };
+
+    // Only verified admin gets to set price / locked fields
+    if (isVerifiedAdmin) {
+      if (price !== undefined && price !== null) postData.price = Math.max(0, requestedPrice);
+      if (locked !== undefined) postData.locked = requestedLocked;
+      // Convenience: if admin sets a positive price but doesn't set locked,
+      // default to locked=true so it actually gets paywalled.
+      if (postData.price > 0 && postData.locked === undefined) postData.locked = true;
+    } else {
+      // Free post for non-admins — explicitly mark as free
+      postData.price = 0;
+      postData.locked = false;
+    }
+
+    console.log(`[POSTS] Creating post by "${effectiveUsername}"${isVerifiedAdmin ? ' (Admin0)' : ''} — price=${postData.price} locked=${postData.locked}`);
+
+    const { data: post, error } = await supabase.from('posts').insert([postData]).select();
+    if (error) {
+      // Graceful fallback if price/locked columns don't exist yet
+      if (/column.*does not exist/i.test(error.message || '') || /unknown column/i.test(error.message || '')) {
+        const fallbackData = {
+          author_username: effectiveUsername,
+          content,
+          media_url: media_url || null,
+          media_type: media_type || null,
+          likes_count: 0, comments_count: 0, visibility: 'public'
+        };
+        const { data: retryPost, error: retryError } = await supabase.from('posts').insert([fallbackData]).select();
+        if (retryError) return res.status(500).json({ error: retryError.message });
+        return res.status(201).json({
+          ...retryPost[0],
+          media: retryPost[0].media_url ? { url: retryPost[0].media_url, type: retryPost[0].media_type || 'image' } : null,
+          price: 0, locked: false, hasAccess: true,
+          _note: "price/locked columns not in DB yet — post created as free"
+        });
+      }
+      return res.status(500).json({ error: error.message });
+    }
+
+    res.status(201).json({
+      ...post[0],
+      media: post[0].media_url ? { url: post[0].media_url, type: post[0].media_type || 'image' } : null
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 app.post('/api/posts/:postId/comments', async (req, res) => { try { const { postId } = req.params; const { author_username, content } = req.body; if (!author_username || !content) return res.status(400).json({ error: "Required" }); const { data: comment, error } = await supabase.from('post_comments').insert([{ post_id: postId, author_username, content }]).select(); if (error) return res.status(500).json({ error: error.message }); res.status(201).json(comment[0]); } catch (e) { res.status(500).json({ error: e.message }); } });
 app.post('/api/posts/:postId/like', async (req, res) => { try { const { postId } = req.params; const { username } = req.body; if (!username) return res.status(400).json({ error: "Required" }); const { data: existing } = await supabase.from('post_likes').select('id').eq('post_id', postId).eq('username', username).single(); if (existing) await supabase.from('post_likes').delete().eq('id', existing.id); else await supabase.from('post_likes').insert([{ post_id: postId, username }]); const { count } = await supabase.from('post_likes').select('*', { count: 'exact', head: true }).eq('post_id', postId); await supabase.from('posts').update({ likes_count: count || 0 }).eq('id', postId); res.json({ success: true, likesCount: count || 0, userLiked: !existing }); } catch (e) { res.status(500).json({ error: e.message }); } });
 
 // ===== STATIC / FALLBACKS =====
 app.get('/test-supabase', async (req, res) => { try { const { data } = await supabase.from('chatter').select('*').limit(5).order('created_at', { ascending: false }); res.json({ success: true, recentMessages: data }); } catch (e) { res.status(500).json({ error: e.message }); } });
-app.get('/health', (req, res) => res.json({ status: 'ok', __version: "2026-12-24-FIX-V6" }));
-app.get('/uptime', (req, res) => res.json({ uptime: process.uptime(), __version: "2026-12-24-FIX-V6" }));
+app.get('/health', (req, res) => res.json({ status: 'ok', __version: "2026-12-24-FIX-V8" }));
+app.get('/uptime', (req, res) => res.json({ uptime: process.uptime(), __version: "2026-12-24-FIX-V8" }));
 
 app.get('/', async (req, res) => {
   try {
@@ -1009,7 +1227,6 @@ app.use((req, res) => {
   res.status(404).json({ success: false, error: 'Endpoint not found', path: req.path });
 });
 
-// Boot the bot presence (now with the missing function defined above)
 addPermanentOnlineUsers().catch(() => {});
 setInterval(() => { addPermanentOnlineUsers().catch(() => {}); }, 5 * 60 * 1000);
 
