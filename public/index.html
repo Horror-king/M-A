@@ -5353,77 +5353,86 @@
     </div>
 <script>
 // --- CUT HERE ---
-// ⚠️ BACKEND NOTE: In your Node server (server.js / index.js), also change:
-//    const onlineStatusTimeout = 2 * 60 * 1000;  →  const onlineStatusTimeout = 5 * 60 * 1000;
-//    so server-side "online" checks match the 5-minute frontend grace window.
 if (typeof io === 'undefined') {
     window.io = function() { return { on: function() {}, emit: function() {}, connected: false, disconnect: function() {} }; };
 }
 
-// ===== FIX: Inject CSS so bubbles stay compact and time/dot render cleanly =====
+// ===== Injected CSS: bubble fixes + post dropdown + purchase modal =====
 (function injectFixStyles() {
     if (document.getElementById('fix-styles-v3')) return;
     const style = document.createElement('style');
     style.id = 'fix-styles-v3';
     style.textContent = `
-        .message .message-body {
-            display: flex !important;
-            flex-direction: column !important;
-            align-items: flex-start !important;
-            min-width: 0 !important;
+        .message .message-body { display: flex !important; flex-direction: column !important; align-items: flex-start !important; min-width: 0 !important; }
+        .message .username { display: inline-flex !important; align-items: center !important; flex-wrap: nowrap !important; max-width: 100% !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+        .message .username .message-time-text, .message .username .last-seen-text { font-size: 11px !important; color: #8a8d91 !important; font-weight: 400 !important; margin-left: 4px !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; max-width: 120px !important; display: inline-block !important; vertical-align: middle !important; }
+        .message .username .user-status-indicator.offline { display: none !important; }
+        .message .content { width: fit-content !important; max-width: 100% !important; align-self: flex-start !important; display: inline-block !important; }
+        .message.sent .content { align-self: flex-end !important; }
+        .user-status-indicator.online, .status-dot.online, .online-dot { background-color: #31a24c !important; }
+        .user-status-indicator.offline { background-color: #bcc0c4 !important; }
+
+        /* Post dropdown menu */
+        .post-header-actions { position: relative !important; }
+        .post-dropdown {
+            display: none;
+            position: absolute;
+            right: 0;
+            top: 100%;
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+            min-width: 180px;
+            z-index: 1000;
+            overflow: hidden;
+            padding: 4px 0;
         }
-        .message .username {
-            display: inline-flex !important;
-            align-items: center !important;
-            flex-wrap: nowrap !important;
-            max-width: 100% !important;
-            overflow: hidden !important;
-            text-overflow: ellipsis !important;
-            white-space: nowrap !important;
+        .post-dropdown.active { display: block !important; }
+        .post-dropdown button {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            width: 100%;
+            padding: 10px 14px;
+            text-align: left;
+            border: none;
+            background: transparent;
+            cursor: pointer;
+            font-size: 14px;
+            color: #1a1a2e;
+            font-weight: 500;
+            font-family: inherit;
         }
-        .message .username .message-time-text,
-        .message .username .last-seen-text {
-            font-size: 11px !important;
-            color: #8a8d91 !important;
-            font-weight: 400 !important;
-            margin-left: 4px !important;
-            white-space: nowrap !important;
-            overflow: hidden !important;
-            text-overflow: ellipsis !important;
-            max-width: 120px !important;
-            display: inline-block !important;
-            vertical-align: middle !important;
-        }
-        .message .username .user-status-indicator.offline {
-            display: none !important;
-        }
-        .message .content {
-            width: fit-content !important;
-            max-width: 100% !important;
-            align-self: flex-start !important;
-            display: inline-block !important;
-        }
-        .message.sent .content {
-            align-self: flex-end !important;
-        }
-        .user-status-indicator.online,
-        .status-dot.online,
-        .online-dot {
-            background-color: #31a24c !important;
-        }
-        .user-status-indicator.offline {
-            background-color: #bcc0c4 !important;
-        }
+        .post-dropdown button:hover { background: #f0f4ff; }
+        .post-dropdown button.delete-btn { color: #e53e3e; }
+        .post-dropdown button.privacy-btn { color: #4267B2; }
+        .post-menu-btn { background: transparent; border: none; padding: 6px 10px; cursor: pointer; border-radius: 50%; color: #65676b; }
+        .post-menu-btn:hover { background: #f0f2f5; }
+
+        /* Paywall card */
+        .post-paywall { background: linear-gradient(135deg, #f8f5ff 0%, #eef4ff 100%); border: 1px solid #d0d8ff; border-radius: 10px; padding: 18px 16px; margin: 10px 0; text-align: center; }
+        .post-paywall .lock-icon { font-size: 32px; margin-bottom: 6px; display: block; }
+        .post-paywall .paywall-title { font-weight: 700; color: #1a1a2e; margin-bottom: 4px; font-size: 15px; }
+        .post-paywall .paywall-sub { color: #65676b; font-size: 13px; margin-bottom: 12px; }
+        .post-paywall .paywall-btn { background: linear-gradient(135deg, #4267B2, #5b7fd4); color: white; border: none; padding: 10px 22px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 14px; transition: transform 0.15s; }
+        .post-paywall .paywall-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(66,103,178,0.4); }
+        .post-paywall .paywall-btn:active { transform: translateY(0); }
+
+        /* Purchase modal */
+        .purchase-modal-overlay { animation: fadeInModal 0.2s ease-out; }
+        @keyframes fadeInModal { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideUpModal { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        .purchase-modal { animation: slideUpModal 0.25s ease-out; }
+        .purchase-modal input:focus { outline: none; border-color: #4267B2 !important; box-shadow: 0 0 0 3px rgba(66,103,178,0.15); }
     `;
     (document.head || document.documentElement).appendChild(style);
 })();
 
-// ===== Shared Supabase & presence config =====
 const SUPABASE_URL = 'https://rqissetffrnkfzfgsngm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJxaXNzZXRmZnJua2Z6ZmdzbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkxNzU2NzIsImV4cCI6MjA3NDc1MTY3Mn0.6tCuI4yhn3EXlua9na4kkgMqX6PL00GxjEuY0QG2bTg';
 
-// 🔥 FACEBOOK-LIKE GRACE: 5-minute window before a user is treated as offline.
-// (Was 60 * 1000 = 1 min. Change this number to tune the grace period.)
+// Facebook-like grace period: user stays "online" 5 minutes after last activity.
 const ONLINE_THRESHOLD_MS = 5 * 60 * 1000;
 const knownUserLastSeen = {};
 
@@ -5441,46 +5450,22 @@ function ensureSupabaseClient() {
     return supabaseClient;
 }
 
-// 🔥 Publish presence immediately (works without sending any message)
 async function publishPresence() {
     const username = currentUserSession?.username;
     if (!username) return;
     const now = new Date().toISOString();
     knownUserLastSeen[username] = now;
-
     try {
         const client = ensureSupabaseClient();
-        if (client) {
-            await client.from('user_profiles').upsert(
-                { username, status: 'online', last_active: now },
-                { onConflict: 'username' }
-            );
-        }
-    } catch (e) { /* ignore direct DB errors */ }
-
-    try {
-        if (supabasePublicChannel) {
-            supabasePublicChannel.send({
-                type: 'broadcast',
-                event: 'presence_update',
-                payload: { username, status: 'online', last_active: now }
-            });
-        }
-    } catch (e) { /* channel may not be subscribed yet */ }
-
-    try {
-        fetch('/api/presence/heartbeat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username })
-        }).then(r => r.json()).then(data => {
-            if (data && data.success && Array.isArray(data.onlineUsers)) {
-                const ts = new Date().toISOString();
-                data.onlineUsers.forEach(u => { if (u) knownUserLastSeen[u] = ts; });
-            }
-        }).catch(() => {});
+        if (client) { await client.from('user_profiles').upsert({ username, status: 'online', last_active: now }, { onConflict: 'username' }); }
     } catch (e) {}
-
+    try {
+        if (supabasePublicChannel) { supabasePublicChannel.send({ type: 'broadcast', event: 'presence_update', payload: { username, status: 'online', last_active: now } }); }
+    } catch (e) {}
+    try {
+        fetch('/api/presence/heartbeat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username }) })
+            .then(r => r.json()).then(data => { if (data && data.success && Array.isArray(data.onlineUsers)) { const ts = new Date().toISOString(); data.onlineUsers.forEach(u => { if (u) knownUserLastSeen[u] = ts; }); } }).catch(() => {});
+    } catch (e) {}
     updateOnlineUsersList(onlineUsers);
 }
 
@@ -5489,33 +5474,19 @@ async function markOfflineNow() {
     if (!username) return;
     const old = new Date(Date.now() - 10 * 60 * 1000).toISOString();
     delete knownUserLastSeen[username];
-    try {
-        const client = ensureSupabaseClient();
-        if (client) {
-            client.from('user_profiles').update({ status: 'offline', last_active: old }).eq('username', username).then(() => {});
-        }
-    } catch (e) {}
-    try {
-        if (supabasePublicChannel) {
-            supabasePublicChannel.send({
-                type: 'broadcast',
-                event: 'presence_update',
-                payload: { username, status: 'offline', last_active: old }
-            });
-        }
-    } catch (e) {}
+    try { const client = ensureSupabaseClient(); if (client) { client.from('user_profiles').update({ status: 'offline', last_active: old }).eq('username', username).then(() => {}); } } catch (e) {}
+    try { if (supabasePublicChannel) { supabasePublicChannel.send({ type: 'broadcast', event: 'presence_update', payload: { username, status: 'offline', last_active: old } }); } } catch (e) {}
 }
 
 function setupPasswordToggle() {
     const passwordInput = document.getElementById('auth-password');
     const toggleButton = document.getElementById('toggle-password');
     const eyeIcon = toggleButton.querySelector('i');
-    
     if (passwordInput && toggleButton) {
         toggleButton.addEventListener('click', function() {
             const type = passwordInput.getAttribute('type') === 'password' ? 'text' : 'password';
             passwordInput.setAttribute('type', type);
-            if (type === 'text') { eyeIcon.classList.remove('fa-eye'); eyeIcon.classList.add('fa-eye-slash'); toggleButton.title = "Hide password"; } 
+            if (type === 'text') { eyeIcon.classList.remove('fa-eye'); eyeIcon.classList.add('fa-eye-slash'); toggleButton.title = "Hide password"; }
             else { eyeIcon.classList.remove('fa-eye-slash'); eyeIcon.classList.add('fa-eye'); toggleButton.title = "Show password"; }
         });
         passwordInput.addEventListener('keydown', function(e) { if (e.key === 'Enter' && document.activeElement === passwordInput) { e.preventDefault(); toggleButton.click(); } });
@@ -5587,38 +5558,25 @@ async function fetchUserLastSeen(username) {
             const data = await response.json();
             const lastSeen = data.last_seen || null;
             let status = 'offline';
-            if (lastSeen) {
-                knownUserLastSeen[username] = lastSeen;
-                const ageMs = Date.now() - new Date(lastSeen).getTime();
-                status = ageMs < ONLINE_THRESHOLD_MS ? 'online' : 'offline';
-            } else if (knownUserLastSeen[username]) {
-                const ageMs = Date.now() - new Date(knownUserLastSeen[username]).getTime();
-                status = ageMs < ONLINE_THRESHOLD_MS ? 'online' : 'offline';
-            }
+            if (lastSeen) { knownUserLastSeen[username] = lastSeen; const ageMs = Date.now() - new Date(lastSeen).getTime(); status = ageMs < ONLINE_THRESHOLD_MS ? 'online' : 'offline'; }
+            else if (knownUserLastSeen[username]) { const ageMs = Date.now() - new Date(knownUserLastSeen[username]).getTime(); status = ageMs < ONLINE_THRESHOLD_MS ? 'online' : 'offline'; }
             return { status, last_seen: lastSeen };
         }
         return { status: 'offline', last_seen: null };
     } catch (error) { return { status: 'offline', last_seen: null }; }
 }
 
-// 🔥 FIX: Update message username dots (green dot if online; last-seen text if offline)
 function applyMessageStatusDot(username, isOnline, lastSeen = null) {
     const resolvedLastSeen = lastSeen || knownUserLastSeen[username] || null;
     document.querySelectorAll(`.message[data-username="${username}"] .username`).forEach(usernameDiv => {
         usernameDiv.querySelectorAll('.user-status-indicator').forEach(el => el.remove());
         usernameDiv.querySelectorAll('.last-seen-text').forEach(el => el.remove());
         if (isOnline) {
-            const dot = document.createElement('span');
-            dot.className = 'user-status-indicator online';
-            dot.title = 'Online';
+            const dot = document.createElement('span'); dot.className = 'user-status-indicator online'; dot.title = 'Online';
             const timeEl = usernameDiv.querySelector('.message-time-text');
-            if (timeEl) usernameDiv.insertBefore(dot, timeEl);
-            else usernameDiv.appendChild(dot);
+            if (timeEl) usernameDiv.insertBefore(dot, timeEl); else usernameDiv.appendChild(dot);
         } else if (resolvedLastSeen) {
-            const lsEl = document.createElement('span');
-            lsEl.className = 'last-seen-text';
-            lsEl.textContent = ` • Last seen ${formatLastSeen(resolvedLastSeen)}`;
-            usernameDiv.appendChild(lsEl);
+            const lsEl = document.createElement('span'); lsEl.className = 'last-seen-text'; lsEl.textContent = ` • Last seen ${formatLastSeen(resolvedLastSeen)}`; usernameDiv.appendChild(lsEl);
         }
     });
 }
@@ -5626,20 +5584,11 @@ function applyMessageStatusDot(username, isOnline, lastSeen = null) {
 async function updateUserStatusIndicator(username, status, lastSeen = null) {
     if (!username) return;
     let finalStatus = status, finalLastSeen = lastSeen;
-
     if ((!finalStatus || finalStatus === 'offline')) {
         const known = knownUserLastSeen[username];
-        if (known) {
-            const age = Date.now() - new Date(known).getTime();
-            if (age < ONLINE_THRESHOLD_MS) { finalStatus = 'online'; finalLastSeen = known; }
-        }
+        if (known) { const age = Date.now() - new Date(known).getTime(); if (age < ONLINE_THRESHOLD_MS) { finalStatus = 'online'; finalLastSeen = known; } }
     }
-    if (!finalStatus || finalStatus === 'offline') {
-        const userData = await fetchUserLastSeen(username);
-        finalStatus = userData.status;
-        finalLastSeen = userData.last_seen;
-    }
-
+    if (!finalStatus || finalStatus === 'offline') { const userData = await fetchUserLastSeen(username); finalStatus = userData.status; finalLastSeen = userData.last_seen; }
     applyMessageStatusDot(username, finalStatus === 'online', finalLastSeen);
     updateUserDirectoryStatus(username, finalStatus, finalLastSeen);
 }
@@ -5662,12 +5611,8 @@ async function updateAllMessagesFromUser(username, status, lastSeen) {
     let finalStatus = status, finalLastSeen = lastSeen;
     if (!status || status === 'offline') {
         const known = knownUserLastSeen[username];
-        if (known && (Date.now() - new Date(known).getTime()) < ONLINE_THRESHOLD_MS) {
-            finalStatus = 'online'; finalLastSeen = known;
-        } else {
-            const userData = await fetchUserLastSeen(username);
-            finalStatus = userData.status; finalLastSeen = userData.last_seen;
-        }
+        if (known && (Date.now() - new Date(known).getTime()) < ONLINE_THRESHOLD_MS) { finalStatus = 'online'; finalLastSeen = known; }
+        else { const userData = await fetchUserLastSeen(username); finalStatus = userData.status; finalLastSeen = userData.last_seen; }
     }
     applyMessageStatusDot(username, finalStatus === 'online', finalLastSeen);
 }
@@ -5685,23 +5630,9 @@ function createMessageElement(text, sender, repliedTo = null, username = '', mes
         const usernameDiv = document.createElement('div'); usernameDiv.className = 'username';
         usernameDiv.onclick = (e) => { e.stopPropagation(); showUserProfile(username); };
         usernameDiv.appendChild(document.createTextNode(username + ' '));
-        if (status === 'online') {
-            const statusIndicator = document.createElement('span');
-            statusIndicator.className = 'user-status-indicator online';
-            statusIndicator.title = 'Online';
-            usernameDiv.appendChild(statusIndicator);
-        }
-        const sentTimeText = document.createElement('span');
-        sentTimeText.className = 'message-time-text';
-        sentTimeText.textContent = ` • ${formatMessageTime(messageTimestamp || Date.now())}`;
-        usernameDiv.appendChild(sentTimeText);
-        // 🔥 FIX: show "Last seen X ago" for offline users alongside the message time
-        if (status !== 'online' && lastSeen) {
-            const lastSeenText = document.createElement('span');
-            lastSeenText.className = 'last-seen-text';
-            lastSeenText.textContent = ` • Last seen ${formatLastSeen(lastSeen)}`;
-            usernameDiv.appendChild(lastSeenText);
-        }
+        if (status === 'online') { const statusIndicator = document.createElement('span'); statusIndicator.className = 'user-status-indicator online'; statusIndicator.title = 'Online'; usernameDiv.appendChild(statusIndicator); }
+        const sentTimeText = document.createElement('span'); sentTimeText.className = 'message-time-text'; sentTimeText.textContent = ` • ${formatMessageTime(messageTimestamp || Date.now())}`; usernameDiv.appendChild(sentTimeText);
+        if (status !== 'online' && lastSeen) { const lastSeenText = document.createElement('span'); lastSeenText.className = 'last-seen-text'; lastSeenText.textContent = ` • Last seen ${formatLastSeen(lastSeen)}`; usernameDiv.appendChild(lastSeenText); }
         messageBody.appendChild(usernameDiv);
         const contentDiv = document.createElement('div'); contentDiv.className = 'content';
         if (repliedTo) {
@@ -5842,17 +5773,50 @@ function showContainer(containerId) {
         if (containerId === 'checkers') { const createBtn = document.getElementById('createRoomBtn'), joinBtn = document.getElementById('joinRoomBtn'), shareBtn = document.getElementById('shareCodeBtn'), restartBtn = document.getElementById('restartGameBtn'); if (createBtn && joinBtn && restartBtn) { if (!window.checkersInitialized) { initCheckers(); window.checkersInitialized = true; } if (gameRoomCode) fetchAndRenderGame(gameRoomCode); else { renderBoard(null, null, null, null, null); if (shareBtn) shareBtn.style.display = 'none'; } } }
     }
     const overlay = document.getElementById('overlay'); if (overlay) overlay.style.display = ['chat', 'private-ai', 'private-messages', 'posts', 'all-users', 'checkers'].includes(containerId) ? 'none' : 'block';
-    if (containerId === 'chat') { setTimeout(() => { initializeButtons(); setTimeout(() => { forceScrollToBottom('chat-container'); updateScrollState(); }, 200); }, 100); if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'flex'; updateScrollState(); } if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } } 
-    else if (containerId === 'private-ai') { if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'flex'; handlePrivateScroll(); } if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'none'; scrollToBottomBtn.classList.remove('visible'); } if (privateContainer) { privateContainer.addEventListener('scroll', handlePrivateScroll); setTimeout(handlePrivateScroll, 100); setTimeout(() => forceScrollToBottom('private-ai-container'), 200); } } 
+    if (containerId === 'chat') { setTimeout(() => { initializeButtons(); setTimeout(() => { forceScrollToBottom('chat-container'); updateScrollState(); }, 200); }, 100); if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'flex'; updateScrollState(); } if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } }
+    else if (containerId === 'private-ai') { if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'flex'; handlePrivateScroll(); } if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'none'; scrollToBottomBtn.classList.remove('visible'); } if (privateContainer) { privateContainer.addEventListener('scroll', handlePrivateScroll); setTimeout(handlePrivateScroll, 100); setTimeout(() => forceScrollToBottom('private-ai-container'), 200); } }
     else { if (typeof scrollToBottomBtn !== 'undefined' && scrollToBottomBtn) { scrollToBottomBtn.style.display = 'none'; scrollToBottomBtn.classList.remove('visible'); } if (typeof privateGoTopBtn !== 'undefined' && privateGoTopBtn) { privateGoTopBtn.style.display = 'none'; privateGoTopBtn.classList.remove('visible'); } }
     const dropdown = document.getElementById('dropdown'); if (dropdown) dropdown.style.display = 'none'; const kebabDropdown = document.querySelector('.kebab-dropdown'); if (kebabDropdown) kebabDropdown.classList.remove('active');
 }
 
 let posts = [], lastUpdateTimestamp = null, currentPostMedia = [];
-function initializePosts() { loadPosts(); setupPostInputHandlers(); setupCreatePostBox(); setInterval(pollForPostUpdates, 5000); if (typeof socket !== 'undefined' && socket) socket.on('new-post', (post) => addPostToFeed(post)); }
-async function loadPosts() { try { const currentUser = currentUserSession?.username; const response = await fetch(`/api/posts?username=${currentUser || ''}`); if (response.ok) { posts = await response.json(); renderPosts(); lastUpdateTimestamp = new Date().toISOString(); } else loadPostsFromLocalStorage(); } catch (error) { loadPostsFromLocalStorage(); } }
-function loadPostsFromLocalStorage() { const localPosts = JSON.parse(localStorage.getItem('messageMatePosts')) || []; if (localPosts.length > 0) { posts = localPosts; renderPosts(); showInfo('Using locally saved posts (server unavailable)'); } }
-async function pollForPostUpdates() { try { const response = await fetch(`/api/posts/updates?lastUpdate=${lastUpdateTimestamp}`); if (response.ok) { const data = await response.json(); if (data.success && data.posts.length > 0) { data.posts.forEach(updatedPost => { const existingIndex = posts.findIndex(p => p.id === updatedPost.id); if (existingIndex >= 0) posts[existingIndex] = updatedPost; else posts.unshift(updatedPost); }); renderPosts(); lastUpdateTimestamp = data.timestamp; } } } catch (error) {} }
+
+// 🔥 NEW: normalize API response shape → internal shape
+// Backend returns: author_username, created_at, likes_count, comments_count, media_url, media_type
+// Frontend expects: author, timestamp, likes, comments (array), media ({url,type})
+function normalizePost(post) {
+    if (!post) return post;
+    const created = post.created_at || post.timestamp || new Date().toISOString();
+    const author = post.author_username || post.author || 'unknown';
+    const likesCount = post.likes_count != null ? post.likes_count : (typeof post.likes === 'number' ? post.likes : 0);
+    const commentsCount = post.comments_count != null ? post.comments_count : (Array.isArray(post.comments) ? post.comments.length : 0);
+    const mediaUrl = post.media_url || (post.media && post.media.url) || null;
+    const mediaType = post.media_type || (post.media && post.media.type) || null;
+    return {
+        ...post,
+        id: post.id,
+        author,
+        author_username: author,
+        timestamp: created,
+        created_at: created,
+        likes: likesCount,
+        likes_count: likesCount,
+        comments_count: commentsCount,
+        visibility: post.visibility || 'public',
+        media_url: mediaUrl,
+        media_type: mediaType,
+        media: mediaUrl ? { url: mediaUrl, type: mediaType || 'image' } : null,
+        price: Number(post.price || 0),
+        locked: !!post.locked,
+        hasAccess: post.hasAccess !== false,
+        userLiked: !!post.userLiked
+    };
+}
+
+function initializePosts() { loadPosts(); setupPostInputHandlers(); setupCreatePostBox(); setInterval(pollForPostUpdates, 5000); if (typeof socket !== 'undefined' && socket) socket.on('new-post', (post) => addPostToFeed(normalizePost(post))); }
+async function loadPosts() { try { const currentUser = currentUserSession?.username; const response = await fetch(`/api/posts?username=${currentUser || ''}`); if (response.ok) { const rawPosts = await response.json(); posts = rawPosts.map(normalizePost); renderPosts(); lastUpdateTimestamp = new Date().toISOString(); } else loadPostsFromLocalStorage(); } catch (error) { loadPostsFromLocalStorage(); } }
+function loadPostsFromLocalStorage() { const localPosts = JSON.parse(localStorage.getItem('messageMatePosts')) || []; if (localPosts.length > 0) { posts = localPosts.map(normalizePost); renderPosts(); showInfo('Using locally saved posts (server unavailable)'); } }
+async function pollForPostUpdates() { try { const response = await fetch(`/api/posts/updates?lastUpdate=${lastUpdateTimestamp}`); if (response.ok) { const data = await response.json(); if (data.success && data.posts.length > 0) { data.posts.forEach(updatedPost => { const normalized = normalizePost(updatedPost); const existingIndex = posts.findIndex(p => p.id === normalized.id); if (existingIndex >= 0) posts[existingIndex] = normalized; else posts.unshift(normalized); }); renderPosts(); lastUpdateTimestamp = data.timestamp; } } } catch (error) {} }
 function debounce(func, wait) { let timeout; return function(...args) { const later = () => { clearTimeout(timeout); func(...args); }; clearTimeout(timeout); timeout = setTimeout(later, wait); }; }
 
 let isLogin = true, longPressTimer, isLongPress = false;
@@ -5911,7 +5875,7 @@ async function handleAuth() {
     if (!/^[a-zA-Z0-9_]+$/.test(username)) return showError('Username can only contain letters, numbers, and underscores');
     loader.style.display = 'flex';
     try {
-        if (isLogin) { const response = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) }); const data = await response.json(); if (data.success) { showSuccess('Login successful!'); saveUserSession({ username: data.username, user_id: data.user_id, token: data.token }); setTimeout(() => { loader.style.display = 'none'; document.getElementById('auth-container').style.display = 'none'; initializeMainApp(); }, 500); } else throw new Error(data.error || 'Login failed'); } 
+        if (isLogin) { const response = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) }); const data = await response.json(); if (data.success) { showSuccess('Login successful!'); saveUserSession({ username: data.username, user_id: data.user_id, token: data.token }); setTimeout(() => { loader.style.display = 'none'; document.getElementById('auth-container').style.display = 'none'; initializeMainApp(); }, 500); } else throw new Error(data.error || 'Login failed'); }
         else { const response = await fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) }); const data = await response.json(); if (data.success) { showSuccess('Account created successfully! Please login.'); setTimeout(() => { loader.style.display = 'none'; toggleAuth(); }, 1000); } else throw new Error(data.error || 'Registration failed'); }
     } catch (error) { loader.style.display = 'none'; showError(error.message); }
 }
@@ -5923,7 +5887,7 @@ function clearUserSession() { currentUserSession = null; sessionStorage.removeIt
 
 async function attemptAutoLogin() {
     const savedSession = localStorage.getItem('userSession'), savedToken = localStorage.getItem('auth_token'); if (!savedSession || !savedToken) return false;
-    try { const userData = JSON.parse(savedSession); const controller = new AbortController(); const timeoutId = setTimeout(() => controller.abort(), 8000); const response = await fetch('/api/auth/auto-login', { method: 'POST', headers: { 'Authorization': `Bearer ${savedToken}`, 'Content-Type': 'application/json' }, signal: controller.signal }); clearTimeout(timeoutId); const data = await response.json(); if (data.success) { saveUserSession({ ...userData, username: data.username, user_id: data.user_id }); return true; } else { clearUserSession(); return false; } } catch (error) { clearUserSession(); return false; }
+    try { const userData = JSON.parse(savedSession); const controller = new AbortController(); const timeoutId = setTimeout(() => controller.abort(), 8000); const response = await fetch('/api/auth/auto-login', { method: 'POST', headers: { 'Authorization': `Bearer ${savedToken}`, 'Content-Type': 'application/json' }, signal: controller.signal }); clearTimeout(timeoutId); const data = await response.json(); if (data.success) { saveUserSession({ ...userData, username: data.username, user_id: data.user_id, email: data.email, avatar_url: data.avatar_url }); return true; } else { clearUserSession(); return false; } } catch (error) { clearUserSession(); return false; }
 }
 
 function showSuccess(message) { elements.successDisplay.textContent = message; elements.successDisplay.style.display = 'block'; setTimeout(() => { elements.successDisplay.style.display = 'none'; }, 3000); }
@@ -5949,8 +5913,8 @@ async function sendPrivateMessage() {
     }
     input.value = ''; autoResize(input); const previewDiv = document.getElementById('private-ai-attachment-preview'); if (previewDiv) previewDiv.style.display = 'none'; clearPrivateReply();
     const attachedImageUrl = privateAIAttachedImageUrl; privateAIAttachedImageUrl = null;
-    try { if (attachedImageUrl) { const prompt = content || "edit this image creatively"; const command = `-sd ${attachedImageUrl} | ${prompt}`; displayPrivateMessage(command, 'sent'); await fetchPrivateAIResponse(command); return; } if (!content) return; displayPrivateMessage(content, 'sent'); await fetchPrivateAIResponse(content); } 
-    catch (error) { showError('Could not process your private message.'); } 
+    try { if (attachedImageUrl) { const prompt = content || "edit this image creatively"; const command = `-sd ${attachedImageUrl} | ${prompt}`; displayPrivateMessage(command, 'sent'); await fetchPrivateAIResponse(command); return; } if (!content) return; displayPrivateMessage(content, 'sent'); await fetchPrivateAIResponse(content); }
+    catch (error) { showError('Could not process your private message.'); }
     finally { setTimeout(() => { const currentText = input.value.trim(); const hasText = currentText.length > 0, hasImage = privateAIAttachedImageUrl !== null; if (sendBtn) { sendBtn.disabled = !(hasText || hasImage); sendBtn.classList.toggle('enabled', hasText || hasImage); } }, 500); }
 }
 
@@ -5973,7 +5937,7 @@ function updateScrollState() {
     if (!elements.chatContainer || !scrollToBottomBtn) return;
     const scrollTop = elements.chatContainer.scrollTop, scrollHeight = elements.chatContainer.scrollHeight, clientHeight = elements.chatContainer.clientHeight;
     const isAtBottomNow = Math.abs(scrollHeight - scrollTop - clientHeight) <= 50;
-    if (!isAtBottomNow) { if (!scrollToBottomBtn.classList.contains('visible')) { scrollToBottomBtn.style.display = 'flex'; requestAnimationFrame(() => { scrollToBottomBtn.classList.add('visible'); }); } if (isAtBottom && !isAtBottomNow) { newMessagesCount++; if (newMessagesCountEl) newMessagesCountEl.textContent = newMessagesCount; } } 
+    if (!isAtBottomNow) { if (!scrollToBottomBtn.classList.contains('visible')) { scrollToBottomBtn.style.display = 'flex'; requestAnimationFrame(() => { scrollToBottomBtn.classList.add('visible'); }); } if (isAtBottom && !isAtBottomNow) { newMessagesCount++; if (newMessagesCountEl) newMessagesCountEl.textContent = newMessagesCount; } }
     else { if (scrollToBottomBtn.classList.contains('visible')) { scrollToBottomBtn.classList.remove('visible'); setTimeout(() => { scrollToBottomBtn.style.display = 'none'; }, 300); } newMessagesCount = 0; if (newMessagesCountEl) newMessagesCountEl.textContent = '0'; }
     isAtBottom = isAtBottomNow;
 }
@@ -6129,7 +6093,6 @@ function displayPrivateUserMessage(text, sender, timestamp, username) {
     setTimeout(() => { messagesContainer.scrollTop = messagesContainer.scrollHeight; }, 10);
 }
 
-// 🔥 FIXED: Set guard key BEFORE optimistic display + fetch so any realtime echo is deduped
 async function sendPrivateMessageToUser() {
     if (!currentPrivateChatUser) { showError('Please select a user to message'); return; }
     const input = document.getElementById('private-message-input'); if (!input) return;
@@ -6138,24 +6101,16 @@ async function sendPrivateMessageToUser() {
     const messageKey = `${currentUser}-${currentPrivateChatUser}-${content}`;
     if (lastSentMessages.private[messageKey] && Date.now() - lastSentMessages.private[messageKey] < 3000) return;
     lastSentMessages.private[messageKey] = Date.now();
-
-    // 🆕 Guard key BEFORE optimistic display + fetch — prevents realtime echo doubling
     const guardKey = `display-${currentUser}-${currentPrivateChatUser}-${content}-`;
     lastSentMessages.private[guardKey] = Date.now();
     setTimeout(() => { delete lastSentMessages.private[guardKey]; }, 10000);
-
     displayPrivateUserMessage(content, 'sent', new Date().toISOString(), currentUser);
     input.value = ''; autoResize(input);
     const sendButton = document.getElementById('private-messages-send-button');
     if (sendButton) { sendButton.disabled = true; sendButton.classList.remove('enabled'); }
-
     try {
         const token = localStorage.getItem('auth_token');
-        const response = await fetch('/api/private/messages', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' },
-            body: JSON.stringify({ sender_username: currentUser, receiver_username: currentPrivateChatUser, content })
-        });
+        const response = await fetch('/api/private/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' }, body: JSON.stringify({ sender_username: currentUser, receiver_username: currentPrivateChatUser, content }) });
         if (!response.ok) { const err = await response.json().catch(() => ({})); console.warn('Private message send failed:', err.error || response.status); return; }
         const result = await response.json();
         const savedMsg = result.data || result;
@@ -6166,16 +6121,12 @@ async function sendPrivateMessageToUser() {
     } catch (error) { console.warn('Private message error:', error.message); }
 }
 
-// 🔥 FIXED: Check both messageKey (with id) and guardKey (no id) to prevent double display from realtime echo
 function handleNewPrivateMessage(message) {
     const currentUser = currentUserSession?.username;
     if (message.sender_username === currentUser || message.receiver_username === currentUser) {
         const messageKey = `display-${message.sender_username}-${message.receiver_username}-${message.content}-${message.id || ''}`;
         const guardKey = `display-${message.sender_username}-${message.receiver_username}-${message.content}-`;
-        if (lastSentMessages.private[messageKey] || lastSentMessages.private[guardKey]) {
-            lastSentMessages.private[messageKey] = Date.now();
-            return;
-        }
+        if (lastSentMessages.private[messageKey] || lastSentMessages.private[guardKey]) { lastSentMessages.private[messageKey] = Date.now(); return; }
         lastSentMessages.private[messageKey] = Date.now();
         if (currentPrivateChatUser && (currentPrivateChatUser === message.sender_username || currentPrivateChatUser === message.receiver_username)) { displayPrivateUserMessage(message.content, message.sender_username === currentUser ? 'sent' : 'received', message.created_at, message.sender_username); if (message.receiver_username === currentUser) markMessagesAsRead(message.sender_username); }
         loadPrivateUsers();
@@ -6281,27 +6232,19 @@ async function loadMessages() {
     } catch (error) { const chatContainer = document.getElementById('chat-container'); if (chatContainer && chatContainer.querySelector('.chat-loading')) chatContainer.innerHTML = `<div class="no-messages" style="text-align:center;color:#e53e3e;padding:40px 20px;"><p>Failed to load messages. Please check your connection.</p><button onclick="loadMessages()" style="margin-top:10px;padding:8px 15px;background:#4267B2;color:white;border:none;border-radius:5px;cursor:pointer;">Retry</button></div>`; if (socket && socket.connected) socket.emit('request-messages'); } finally { isLoadingMessages = false; }
 }
 
-// 🔥 Merge fresh knownUserLastSeen users so ALL active users appear in Online Users panel
 function updateOnlineUsersList(onlineUsersFromBackend) {
     const now = Date.now();
     let finalList = Array.from(new Set(onlineUsersFromBackend || []));
-
     const currentUsername = currentUserSession?.username;
     if (currentUsername) {
-        if (!knownUserLastSeen[currentUsername] || (now - new Date(knownUserLastSeen[currentUsername]).getTime()) > ONLINE_THRESHOLD_MS) {
-            knownUserLastSeen[currentUsername] = new Date(now).toISOString();
-        }
+        if (!knownUserLastSeen[currentUsername] || (now - new Date(knownUserLastSeen[currentUsername]).getTime()) > ONLINE_THRESHOLD_MS) { knownUserLastSeen[currentUsername] = new Date(now).toISOString(); }
         if (!finalList.includes(currentUsername)) finalList.push(currentUsername);
     }
-
     Object.entries(knownUserLastSeen).forEach(([uname, ts]) => {
         if (!ts) return;
         const ageMs = now - new Date(ts).getTime();
-        if (ageMs < ONLINE_THRESHOLD_MS && !finalList.includes(uname)) {
-            finalList.push(uname);
-        }
+        if (ageMs < ONLINE_THRESHOLD_MS && !finalList.includes(uname)) { finalList.push(uname); }
     });
-
     finalList = finalList.filter(u => {
         if (u === 'AI' || u === 'Bot') return true;
         if (currentUsername && u === currentUsername) return true;
@@ -6309,12 +6252,10 @@ function updateOnlineUsersList(onlineUsersFromBackend) {
         if (!ls) return true;
         return (now - new Date(ls).getTime()) < ONLINE_THRESHOLD_MS;
     });
-
     finalList = Array.from(new Set(finalList));
     onlineUsers = finalList;
     updateSingleOnlineList('online-users-list', 'online-count', finalList);
     updateSingleOnlineList('private-online-users-list', 'private-online-count', finalList);
-
     document.querySelectorAll('#chat-container .message[data-username]').forEach(msgEl => {
         const uname = msgEl.dataset.username;
         if (!uname || (currentUsername && uname === currentUsername)) return;
@@ -6322,18 +6263,10 @@ function updateOnlineUsersList(onlineUsersFromBackend) {
     });
 }
 
-// 🔥 FIX: Prevent online-user list doubling.
 async function updateSingleOnlineList(listElementId, countElementId, onlineUsers) {
     const onlineList = document.getElementById(listElementId), onlineCount = document.getElementById(countElementId);
-    if (!onlineUsers || onlineUsers.length === 0) {
-        if (onlineList) onlineList.innerHTML = '';
-        if (onlineCount) onlineCount.textContent = 0;
-        return;
-    }
-    const profileEntries = await Promise.all(onlineUsers.map(async (user) => {
-        const profile = await fetchUserProfileFromServer(user);
-        return { user, profile };
-    }));
+    if (!onlineUsers || onlineUsers.length === 0) { if (onlineList) onlineList.innerHTML = ''; if (onlineCount) onlineCount.textContent = 0; return; }
+    const profileEntries = await Promise.all(onlineUsers.map(async (user) => { const profile = await fetchUserProfileFromServer(user); return { user, profile }; }));
     if (onlineList) {
         onlineList.innerHTML = '';
         for (const { user, profile } of profileEntries) {
@@ -6358,19 +6291,10 @@ function scrollPrivateToTop(e) { if (e) e.preventDefault(); if (privateContainer
 function handleVisibilityChange() {
     const username = currentUserSession?.username;
     if (!username) return;
-    if (document.visibilityState === 'visible') {
-        publishPresence();
-        if (socket) socket.emit('user-online', username);
-        fetchOnlineUsers();
-    }
+    if (document.visibilityState === 'visible') { publishPresence(); if (socket) socket.emit('user-online', username); fetchOnlineUsers(); }
 }
 
-// 🔥 FACEBOOK-LIKE GRACE: Do NOT mark offline immediately when the tab closes.
-// The old code sent `/api/presence/leave` + `markOfflineNow()` + `socket.emit('user-away')`
-// on tab close, which made a user appear offline the instant they closed the tab.
-// Now we just let the presence heartbeat lapse naturally — the user stays "online"
-// for ONLINE_THRESHOLD_MS (5 min) before everyone treats them as offline.
-// (logout() still marks offline immediately — clicking Logout is explicit intent.)
+// Facebook-like grace: don't mark offline on tab close. Let heartbeat lapse.
 function handleBeforeUnload() { saveMessageCache(); }
 function handlePageHide() { saveMessageCache(); }
 
@@ -6431,34 +6355,15 @@ function setupPrivateMessageInputHandlers() {
     finalSendButton.disabled = true; finalSendButton.classList.remove('enabled');
 }
 
-// 🔥 FIXED: Private AI input handlers — button now turns blue when typing
 function setupPrivateAIInputHandlers() {
     const input = document.getElementById('private-user-input');
     const sendBtn = document.getElementById('private-send-button');
     if (!input || !sendBtn) return;
-    if (input.dataset.privateAIHandlersAttached === 'true') {
-        updatePrivateSendButtonState();
-        return;
-    }
+    if (input.dataset.privateAIHandlersAttached === 'true') { updatePrivateSendButtonState(); return; }
     input.dataset.privateAIHandlersAttached = 'true';
-
-    input.addEventListener('input', () => {
-        autoResize(input);
-        updatePrivateSendButtonState();
-    });
-
-    input.addEventListener('keypress', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            sendPrivateMessage();
-        }
-    });
-
-    sendBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        sendPrivateMessage();
-    });
-
+    input.addEventListener('input', () => { autoResize(input); updatePrivateSendButtonState(); });
+    input.addEventListener('keypress', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendPrivateMessage(); } });
+    sendBtn.addEventListener('click', (e) => { e.preventDefault(); sendPrivateMessage(); });
     updatePrivateSendButtonState();
 }
 
@@ -6515,6 +6420,7 @@ function initSupabaseRealtime() {
             });
             supabasePublicChannel.on('broadcast', { event: 'clear_all_messages' }, () => { try { const c = document.getElementById('chat-container'); if (c) c.innerHTML = ''; messageContentCache = {}; saveMessageCache(); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'post_deleted' }, (env) => { try { const p = env && env.payload ? env.payload : env; const postId = (p && p.id) ? p.id : p; posts = posts.filter(x => x.id !== postId); const el = document.querySelector(`[data-post-id="${postId}"]`); if (el) el.remove(); } catch (e) {} });
+            supabasePublicChannel.on('broadcast', { event: 'purchase_success' }, async (env) => { try { const p = env && env.payload ? env.payload : env; if (p && p.item_id) { showSuccess(`✅ Payment confirmed! Unlocking...`); setTimeout(() => loadPosts(), 500); } } catch (e) {} });
             supabasePublicChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'user_profiles' }, (payload) => {
                 if (payload.new && payload.new.username) {
                     const lastActive = payload.new.last_active;
@@ -6527,15 +6433,15 @@ function initSupabaseRealtime() {
             });
             supabasePublicChannel.on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'chatter' }, (payload) => { try { handleRealtimeMessageDeleted(payload); } catch (e) {} });
             supabasePublicChannel.subscribe((status) => {
-                if (status === 'SUBSCRIBED') {
-                    publishPresence();
-                    fetchOnlineUsers();
-                }
+                if (status === 'SUBSCRIBED') { publishPresence(); fetchOnlineUsers(); }
             });
         }
         if (supabasePrivateChannel) { try { client.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePrivateChannel = null; }
         supabasePrivateChannel = client.channel(`private:${username}`);
         supabasePrivateChannel.on('broadcast', { event: 'new_private_message' }, (env) => { try { const msg = env && env.payload ? env.payload : env; if (typeof handleNewPrivateMessage === 'function') handleNewPrivateMessage(msg); } catch (e) {} });
+        supabasePrivateChannel.on('broadcast', { event: 'purchase_success' }, async (env) => {
+            try { const p = env && env.payload ? env.payload : env; if (p && p.item_id) { showSuccess(`✅ Payment confirmed! Unlocking...`); setTimeout(() => loadPosts(), 500); } } catch (e) {}
+        });
         supabasePrivateChannel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'private_messages' }, (payload) => {
             if (payload.new && (payload.new.receiver_username === username || payload.new.sender_username === username)) { try { handleNewPrivateMessage(payload.new); } catch (e) {} }
         });
@@ -6559,16 +6465,13 @@ function handleRealtimeNewMessage(payloadOrMessage) {
     if (isOwnMessage) { const orphan = document.querySelector('.message.sent:not([data-id])'); if (orphan) { const stored = orphan.dataset.content; const incoming = message.content != null ? message.content : ''; if (stored === incoming) { orphan.dataset.id = message.id; orphan.setAttribute('data-id', message.id); if (message.image_url) orphan.dataset.imageUrl = message.image_url; return; } } }
     messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache();
     let replyImageUrl = pendingReplyImages && pendingReplyImages[message.id] ? pendingReplyImages[message.id] : null;
-
     let freshLastSeen = message.last_seen || null;
     const createdRecent = message.created_at && (Date.now() - new Date(message.created_at).getTime()) < ONLINE_THRESHOLD_MS;
     if (!freshLastSeen && createdRecent && message.username) freshLastSeen = new Date().toISOString();
     if (freshLastSeen && message.username) knownUserLastSeen[message.username] = freshLastSeen;
-
     let freshStatus = 'offline';
     if (message.username === 'AI' || message.username === 'Bot') { freshStatus = 'online'; }
     else if (freshLastSeen) { const ageMs = Date.now() - new Date(freshLastSeen).getTime(); freshStatus = ageMs < ONLINE_THRESHOLD_MS ? 'online' : 'offline'; }
-
     displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to || null, message.username, message.id, true, freshStatus, freshLastSeen, message.image_url || null, replyImageUrl, message.created_at || new Date().toISOString());
     if (message.username) updateUserStatusIndicator(message.username, freshStatus, freshLastSeen);
     updateOnlineUsersList(onlineUsers);
@@ -6583,12 +6486,7 @@ function handleRealtimeMessageDeleted(payloadOrId) {
 
 function handleRealtimeUserStatus(data) {
     if (!data) return;
-    if (Array.isArray(data.onlineUsers)) {
-        const now = new Date().toISOString();
-        const unique = Array.from(new Set(data.onlineUsers));
-        unique.forEach(u => { knownUserLastSeen[u] = now; });
-        updateOnlineUsersList(unique);
-    }
+    if (Array.isArray(data.onlineUsers)) { const now = new Date().toISOString(); const unique = Array.from(new Set(data.onlineUsers)); unique.forEach(u => { knownUserLastSeen[u] = now; }); updateOnlineUsersList(unique); }
     if (data.username && data.status) {
         if (data.status === 'online') knownUserLastSeen[data.username] = data.lastSeen || new Date().toISOString();
         else if (data.status === 'offline') delete knownUserLastSeen[data.username];
@@ -6599,40 +6497,25 @@ function handleRealtimeUserStatus(data) {
 }
 function cleanupSupabaseRealtime() { try { if (supabasePublicChannel && supabaseClient) supabaseClient.removeChannel(supabasePublicChannel); } catch (e) {} try { if (supabasePrivateChannel && supabaseClient) supabaseClient.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePublicChannel = null; supabasePrivateChannel = null; supabaseRealtimeInitializedForUser = null; if (window.realtimeFallbackInterval) clearInterval(window.realtimeFallbackInterval); }
 
-// 🔥 Query Supabase directly for active user_profiles so presence works even if backend endpoint is stale
 async function fetchOnlineUsers() {
     const nowIso = new Date().toISOString();
     const client = ensureSupabaseClient();
     try {
         if (client) {
             const threshold = new Date(Date.now() - ONLINE_THRESHOLD_MS).toISOString();
-            const { data, error } = await client
-                .from('user_profiles')
-                .select('username, last_active')
-                .gte('last_active', threshold);
-            if (!error && Array.isArray(data)) {
-                data.forEach(p => {
-                    if (p.username && p.last_active) knownUserLastSeen[p.username] = p.last_active;
-                });
-            }
+            const { data, error } = await client.from('user_profiles').select('username, last_active').gte('last_active', threshold);
+            if (!error && Array.isArray(data)) { data.forEach(p => { if (p.username && p.last_active) knownUserLastSeen[p.username] = p.last_active; }); }
         }
     } catch (e) { console.warn('Direct online query failed:', e.message); }
-
     try {
         let response = await fetch('/api/presence/online', { cache: 'no-store' });
         if (!response.ok) response = await fetch('/online-users', { cache: 'no-store' });
         if (response.ok) {
             const data = await response.json();
             const users = Array.isArray(data) ? data : (data && Array.isArray(data.onlineUsers) ? data.onlineUsers : null);
-            if (Array.isArray(users)) {
-                users.forEach(u => {
-                    if (typeof u === 'string') knownUserLastSeen[u] = nowIso;
-                    else if (u && u.username) knownUserLastSeen[u.username] = u.last_active || nowIso;
-                });
-            }
+            if (Array.isArray(users)) { users.forEach(u => { if (typeof u === 'string') knownUserLastSeen[u] = nowIso; else if (u && u.username) knownUserLastSeen[u.username] = u.last_active || nowIso; }); }
         }
     } catch (error) { console.warn('⚠️ Failed to fetch online users:', error.message); }
-
     updateOnlineUsersList(onlineUsers);
 }
 
@@ -6641,62 +6524,42 @@ let isAppInitialized = false;
 function initializeMainApp() {
     if (isAppInitialized) return;
     isAppInitialized = true;
-    
     const welcomeScreen = document.getElementById('welcome-screen'); if (welcomeScreen) { welcomeScreen.style.opacity = '0'; welcomeScreen.style.display = 'none'; }
     const authContainer = document.getElementById('auth-container'); if (authContainer) authContainer.style.display = 'none';
     const loader = document.getElementById('loader'); if (loader) loader.style.display = 'none';
-    
     const menu = document.querySelector('.menu'); if (menu) menu.style.display = 'flex';
     const newsToggle = document.querySelector('.news-toggle'); if (newsToggle) newsToggle.style.display = 'block';
-    
     initializeButtons();
     showContainer('chat');
-    
     const chatContainer = document.getElementById('chat-container'); if (chatContainer) chatContainer.innerHTML = `<div class="chat-loading" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:#65676b;padding:20px;"><div class="spinner" style="width:30px;height:30px;border:3px solid #f3f3f3;border-top:3px solid #4267B2;border-radius:50%;animation:spin 1s linear infinite;margin-bottom:15px;"></div><p>Loading messages...</p></div>`;
     const chatElement = document.getElementById('chat'); if (chatElement) { chatElement.style.display = 'block'; const chatInput = chatElement.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; }
-    
     try { updateProfileSection(); } catch (e) {}
     try { loadProfile(); } catch (e) {}
     try { initializeChat(); } catch (e) {}
     try { initSocket(); } catch (e) {}
     try { setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); } catch (e) {}
     try { setupPrivateAIInputHandlers(); } catch (e) {}
-    
     setTimeout(() => { try { initSupabaseRealtime(); } catch (e) {} }, 300);
-
     publishPresence();
     setTimeout(fetchOnlineUsers, 200);
-    
     const myUsername = currentUserSession?.username;
-    if (myUsername) {
-        knownUserLastSeen[myUsername] = new Date().toISOString();
-        updateOnlineUsersList(onlineUsers);
-    }
-    
+    if (myUsername) { knownUserLastSeen[myUsername] = new Date().toISOString(); updateOnlineUsersList(onlineUsers); }
     if (window.onlineUsersInterval) clearInterval(window.onlineUsersInterval);
     window.onlineUsersInterval = setInterval(async () => {
         fetchOnlineUsers();
         const messageUsernames = new Set();
-        document.querySelectorAll('#chat-container .message[data-username]').forEach(el => {
-            if (el.dataset.username && el.dataset.username !== currentUserSession?.username) messageUsernames.add(el.dataset.username);
-        });
+        document.querySelectorAll('#chat-container .message[data-username]').forEach(el => { if (el.dataset.username && el.dataset.username !== currentUserSession?.username) messageUsernames.add(el.dataset.username); });
         await Promise.all(Array.from(messageUsernames).slice(0, 20).map(u => updateUserStatusIndicator(u)));
         updateOnlineUsersList(onlineUsers);
     }, 10000);
-    
     if (window.heartbeatInterval) clearInterval(window.heartbeatInterval);
-    window.heartbeatInterval = setInterval(() => {
-        publishPresence();
-    }, 15000);
-    
+    window.heartbeatInterval = setInterval(() => { publishPresence(); }, 15000);
     try { document.addEventListener('visibilitychange', handleVisibilityChange); } catch (e) {}
     try { window.addEventListener('beforeunload', handleBeforeUnload); } catch (e) {}
     try { window.addEventListener('pagehide', handlePageHide); } catch (e) {}
-    
     if (hasVerifiedCode()) enableSQLEditorAccess();
     if (pendingPostId) { setTimeout(() => { pendingPostId = null; }, 3000); }
     showSuccess(`Welcome back, ${currentUserSession?.username || 'User'}!`);
-    
     const adminClearAll = document.getElementById('admin-clear-all'); if (adminClearAll && currentUserSession?.username === 'Admin0') adminClearAll.style.display = 'block';
 }
 
@@ -6715,14 +6578,11 @@ document.addEventListener('DOMContentLoaded', async function() {
     if (document.getElementById("year")) document.getElementById("year").textContent = new Date().getFullYear();
     setupPasswordToggle(); initializeOAuth();
     if ('Notification' in window) Notification.requestPermission();
-    
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.has('token') && urlParams.has('username')) { try { await handleOAuthCallback(); } catch (error) { document.getElementById('welcome-screen').style.display = 'none'; document.getElementById('auth-container').style.display = 'flex'; } return; }
-    
     const autoLoginSuccess = await attemptAutoLogin();
-    if (autoLoginSuccess) { const ws = document.getElementById('welcome-screen'); if (ws) ws.style.display = 'none'; const storedPostId = sessionStorage.getItem('pendingPostId'); if (storedPostId) { pendingPostId = storedPostId; sessionStorage.removeItem('pendingPostId'); } initializeMainApp(); } 
+    if (autoLoginSuccess) { const ws = document.getElementById('welcome-screen'); if (ws) ws.style.display = 'none'; const storedPostId = sessionStorage.getItem('pendingPostId'); if (storedPostId) { pendingPostId = storedPostId; sessionStorage.removeItem('pendingPostId'); } initializeMainApp(); }
     else { animateWelcomeText(); }
-    
     initializeButtons(); initializeOnlinePanelToggle(); loadUserPanelPreference();
     if (urlParams.has('post')) { pendingPostId = urlParams.get('post'); sessionStorage.setItem('pendingPostId', pendingPostId); }
 });
@@ -6731,35 +6591,231 @@ function throttle(func, limit) { let inThrottle; return function() { const args 
 
 function setupCreatePostBox() { const createPostBoxContainer = document.getElementById('create-post-box-container'); if (!createPostBoxContainer) return; const existingBox = createPostBoxContainer.querySelector('.create-post-box'); if (existingBox) existingBox.remove(); const currentUser = currentUserSession?.username; if (!currentUser) return; const userProfile = getUserProfile(currentUser); const createPostBox = document.createElement('div'); createPostBox.className = 'create-post-box'; createPostBox.onclick = openCreatePostModal; createPostBox.innerHTML = `<div class="create-post-header"><img class="create-post-avatar" src="${userProfile.avatar || `https://i.pravatar.cc/50?u=${currentUser}`}" alt="Your Avatar"><div class="create-post-input">What's on your mind?</div></div><div class="create-post-actions"><div class="create-post-action" onclick="event.stopPropagation(); openImageUpload()"><i class="fas fa-image" style="color: #45bd62;"></i> Photo</div><div class="create-post-action" onclick="event.stopPropagation(); openVideoUpload()"><i class="fas fa-video" style="color: #f5533d;"></i> Video</div><div class="create-post-action" onclick="event.stopPropagation(); openLocationShare()"><i class="fas fa-map-marker-alt" style="color: #f7b928;"></i> Location</div></div>`; createPostBoxContainer.appendChild(createPostBox); }
 function createPostsContainer() { const postsSection = document.getElementById('posts'); if (!postsSection) return; const existingMainContainer = postsSection.querySelector('.posts-main-container'); if (existingMainContainer) existingMainContainer.remove(); const mainContainer = document.createElement('div'); mainContainer.className = 'posts-main-container'; const createPostBoxContainer = document.createElement('div'); createPostBoxContainer.id = 'create-post-box-container'; createPostBoxContainer.className = 'create-post-box-container'; const postsContainer = document.createElement('div'); postsContainer.id = 'posts-container'; postsContainer.className = 'posts-container'; mainContainer.appendChild(createPostBoxContainer); mainContainer.appendChild(postsContainer); postsSection.appendChild(mainContainer); }
+
+// 🔥 FIXED: Normalize all fields, add paywall UI, fix menu for author/admin
 function createPostElement(post) {
-    const postDiv = document.createElement('div'); postDiv.className = 'post-card'; postDiv.dataset.postId = post.id;
-    const timeAgo = formatPostTime(post.timestamp); const userProfile = getUserProfile(post.author);
-    const currentUsername = currentUserSession?.username; const isAuthor = currentUsername === post.author; const isAdmin = currentUsername === 'Admin0';
+    // Normalize — backend returns raw snake_case, frontend expects camelCase-ish
+    const p = normalizePost(post);
+    const postDiv = document.createElement('div'); postDiv.className = 'post-card'; postDiv.dataset.postId = p.id;
+    const timeAgo = formatPostTime(p.created_at);
+    const userProfile = getUserProfile(p.author);
+    const currentUsername = currentUserSession?.username;
+    const isAuthor = currentUsername === p.author;
+    const isAdmin = currentUsername === 'Admin0';
+    const likesCount = p.likes_count || 0;
+    const commentsCount = p.comments_count || 0;
+    const visibility = p.visibility || 'public';
+    const mediaUrl = p.media_url;
+    const mediaType = p.media_type || 'image';
+    const isPaywalled = p.locked && p.price > 0 && !p.hasAccess;
+
     let menuItems = '';
-    if (isAuthor || isAdmin) menuItems += `<button class="delete-btn" onclick="deletePost('${post.id}')"><i class="fas fa-trash"></i> Delete</button>`;
-    if (isAuthor) { const privacyText = post.visibility === 'private' ? 'Make Public' : 'Make Private'; menuItems += `<button class="privacy-btn" onclick="togglePostPrivacy('${post.id}', '${post.visibility}')"><i class="fas fa-${post.visibility === 'private' ? 'globe' : 'lock'}"></i> ${privacyText}</button>`; }
-    postDiv.innerHTML = `<div class="post-header"><img class="post-author-avatar" src="${userProfile.avatar || `https://i.pravatar.cc/50?u=${post.author}`}" alt="${post.author}"><div class="post-author-info"><div class="post-author-name">${userProfile.display_name || userProfile.displayName || post.author}</div><div class="post-meta"><span class="post-time">${timeAgo}</span><span>•</span><span class="post-visibility">${post.visibility === 'private' ? 'Private' : 'Public'}</span></div></div>${menuItems ? `<div class="post-header-actions"><button class="post-menu-btn" onclick="togglePostMenu(this)"><i class="fas fa-ellipsis-v"></i></button><div class="post-dropdown">${menuItems}</div></div>` : ''}</div>${post.content ? `<div class="post-content">${escapeHtml(post.content)}</div>` : ''}${post.media ? `<div class="post-media">${post.media.type === 'image' ? `<div class="post-image-container"><img src="${post.media.url}" alt="Post image" onclick="openZoom('${post.media.url}')" loading="lazy"></div>` : `<video controls><source src="${post.media.url}" type="video/mp4"></video>`}</div>` : ''}<div class="post-stats"><div class="post-likes" onclick="likePost('${post.id}')"><i class="fas fa-thumbs-up"></i> ${post.likes || 0}</div><div class="post-comments-count" onclick="toggleComments('${post.id}')">${post.comments ? post.comments.length : 0} comments</div></div><div class="post-actions"><button class="post-action like" onclick="likePost('${post.id}')"><i class="${post.userLiked ? 'fas' : 'far'} fa-thumbs-up"></i> Like</button><button class="post-action" onclick="toggleComments('${post.id}')"><i class="far fa-comment"></i> Comment</button><button class="post-action" onclick="sharePost('${post.id}')"><i class="far fa-share-square"></i> Share</button></div><div class="post-comments" id="comments-${post.id}" style="display: none;"><div class="comments-header"><span class="comments-title">Comments</span><button class="close-comments" onclick="closeComments('${post.id}')"><i class="fas fa-times"></i></button></div><div class="comments-list" id="comments-list-${post.id}">${post.comments ? post.comments.map(comment => { const cp = getUserProfile(comment.author_username || comment.author); return `<div class="comment"><img class="comment-avatar" src="${cp.avatar || `https://i.pravatar.cc/32?u=${comment.author_username || comment.author}`}" alt="${comment.author_username || comment.author}"><div class="comment-content"><div class="comment-author">${cp.display_name || cp.displayName || (comment.author_username || comment.author)}</div><div class="comment-text">${escapeHtml(comment.content || comment.text)}</div></div></div>`; }).join('') : '<div class="no-comments">No comments yet</div>'}</div><div class="comment-input"><input type="text" id="comment-input-${post.id}" placeholder="Write a comment..." onkeypress="handleCommentKeypress(event, '${post.id}')"><button onclick="addCommentFromInput('${post.id}')">Post</button></div></div>`;
+    if (isAuthor || isAdmin) menuItems += `<button class="delete-btn" onclick="deletePost('${p.id}')"><i class="fas fa-trash"></i> Delete</button>`;
+    if (isAuthor) {
+        const privacyText = visibility === 'private' ? 'Make Public' : 'Make Private';
+        menuItems += `<button class="privacy-btn" onclick="togglePostPrivacy('${p.id}', '${visibility}')"><i class="fas fa-${visibility === 'private' ? 'globe' : 'lock'}"></i> ${privacyText}</button>`;
+    }
+
+    // Auto-detect image URLs in content (for posts that just paste a URL like your imgur example)
+    const imageUrlRegex = /(https?:\/\/[^\s]+\.(?:png|jpe?g|gif|webp|bmp|svg))(?:\?[^\s]*)?/gi;
+    const imageMatches = isPaywalled ? [] : [...String(p.content || '').matchAll(imageUrlRegex)];
+    let displayContent = p.content || '';
+    imageMatches.forEach(m => { displayContent = displayContent.replace(m[0], ''); });
+    displayContent = displayContent.trim();
+
+    // Paywall card (shown instead of media when locked & not purchased)
+    let paywallHtml = '';
+    if (isPaywalled) {
+        paywallHtml = `
+            <div class="post-paywall">
+                <span class="lock-icon">🔒</span>
+                <div class="paywall-title">Premium Content</div>
+                <div class="paywall-sub">Pay <strong>KES ${p.price}</strong> to unlock this post</div>
+                <button class="paywall-btn" onclick="openPurchaseModal('${p.id}', ${p.price})">🔓 Buy for ${p.price} KES</button>
+            </div>
+        `;
+    }
+
+    // Media (skip when paywalled)
+    let mediaHtml = '';
+    if (!isPaywalled) {
+        if (mediaUrl) {
+            mediaHtml = `<div class="post-media">${mediaType === 'image' ? `<div class="post-image-container"><img src="${mediaUrl}" alt="Post image" onclick="openZoom('${mediaUrl}')" loading="lazy"></div>` : `<video controls><source src="${mediaUrl}" type="video/mp4"></video>`}</div>`;
+        } else if (imageMatches.length > 0) {
+            mediaHtml = `<div class="post-media">${imageMatches.map(m => `<div class="post-image-container"><img src="${m[0]}" alt="Post image" onclick="openZoom('${m[0]}')" loading="lazy" style="max-width:100%;border-radius:8px;margin-top:8px;cursor:pointer;"></div>`).join('')}</div>`;
+        }
+    }
+
+    postDiv.innerHTML = `
+        <div class="post-header">
+            <img class="post-author-avatar" src="${userProfile.avatar || `https://i.pravatar.cc/50?u=${p.author}`}" alt="${p.author}">
+            <div class="post-author-info">
+                <div class="post-author-name">${userProfile.display_name || userProfile.displayName || p.author}</div>
+                <div class="post-meta">
+                    <span class="post-time">${timeAgo}</span>
+                    <span>•</span>
+                    <span class="post-visibility">${visibility === 'private' ? 'Private' : 'Public'}</span>
+                    ${p.locked && p.price > 0 ? `<span>•</span><span style="color:#e67e22;font-weight:600;">🔒 KES ${p.price}</span>` : ''}
+                </div>
+            </div>
+            ${menuItems ? `<div class="post-header-actions"><button class="post-menu-btn" onclick="togglePostMenu(this)"><i class="fas fa-ellipsis-v"></i></button><div class="post-dropdown">${menuItems}</div></div>` : ''}
+        </div>
+        ${displayContent ? `<div class="post-content">${escapeHtml(displayContent)}</div>` : ''}
+        ${paywallHtml}
+        ${mediaHtml}
+        <div class="post-stats">
+            <div class="post-likes" onclick="likePost('${p.id}')"><i class="fas fa-thumbs-up"></i> ${likesCount}</div>
+            <div class="post-comments-count" onclick="toggleComments('${p.id}')">${commentsCount} comments</div>
+        </div>
+        <div class="post-actions">
+            <button class="post-action like" onclick="likePost('${p.id}')"><i class="${p.userLiked ? 'fas' : 'far'} fa-thumbs-up"></i> Like</button>
+            <button class="post-action" onclick="toggleComments('${p.id}')"><i class="far fa-comment"></i> Comment</button>
+            <button class="post-action" onclick="sharePost('${p.id}')"><i class="far fa-share-square"></i> Share</button>
+        </div>
+        <div class="post-comments" id="comments-${p.id}" style="display: none;">
+            <div class="comments-header"><span class="comments-title">Comments</span><button class="close-comments" onclick="closeComments('${p.id}')"><i class="fas fa-times"></i></button></div>
+            <div class="comments-list" id="comments-list-${p.id}"><div class="no-comments">Loading comments...</div></div>
+            <div class="comment-input"><input type="text" id="comment-input-${p.id}" placeholder="Write a comment..." onkeypress="handleCommentKeypress(event, '${p.id}')"><button onclick="addCommentFromInput('${p.id}')">Post</button></div>
+        </div>
+    `;
     return postDiv;
 }
+
 function togglePostMenu(button) { document.querySelectorAll('.post-dropdown.active').forEach(d => d.classList.remove('active')); const dropdown = button.nextElementSibling; if (dropdown) { dropdown.classList.toggle('active'); const closeDropdown = (e) => { if (!dropdown.contains(e.target) && e.target !== button) { dropdown.classList.remove('active'); document.removeEventListener('click', closeDropdown); } }; setTimeout(() => document.addEventListener('click', closeDropdown), 0); } }
-async function togglePostPrivacy(postId, currentVisibility) { const newVisibility = currentVisibility === 'private' ? 'public' : 'private'; const token = localStorage.getItem('auth_token'); try { const response = await fetch(`/api/posts/${postId}/visibility`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' }, body: JSON.stringify({ visibility: newVisibility }) }); if (!response.ok) { const error = await response.json(); throw new Error(error.error || 'Failed to change visibility'); } const data = await response.json(); showSuccess(`Post is now ${data.visibility}`); const postIndex = posts.findIndex(p => p.id === postId); if (postIndex !== -1) posts[postIndex].visibility = newVisibility; renderPosts(); } catch (error) { showError(error.message); } }
-async function deletePost(postId) { if (!confirm('Are you sure you want to delete this post? This action cannot be undone.')) return; const token = localStorage.getItem('auth_token'); try { const response = await fetch(`/api/posts/${postId}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' }, body: JSON.stringify({ username: currentUserSession?.username }) }); if (!response.ok) { const error = await response.json(); throw new Error(error.error || 'Failed to delete post'); } posts = posts.filter(p => p.id !== postId); const postElement = document.querySelector(`[data-post-id="${postId}"]`); if (postElement) postElement.remove(); showSuccess('Post deleted successfully'); } catch (error) { showError(error.message); } }
-function renderPosts() { const postsContainer = document.getElementById('posts-container'); if (!postsContainer) { createPostsContainer(); return; } let postsList = postsContainer.querySelector('.posts-list'); if (!postsList) { postsList = document.createElement('div'); postsList.className = 'posts-list'; postsContainer.appendChild(postsList); } postsList.innerHTML = ''; if (posts.length === 0) return; const sortedPosts = [...posts].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)); sortedPosts.forEach(post => { postsList.appendChild(createPostElement(post)); }); if (pendingPostId) { setTimeout(() => { const targetPost = document.querySelector(`[data-post-id="${pendingPostId}"]`); if (targetPost) { targetPost.scrollIntoView({ behavior: 'smooth', block: 'center' }); targetPost.classList.add('highlighted-post'); setTimeout(() => targetPost.classList.remove('highlighted-post'), 3000); } pendingPostId = null; }, 100); } }
-async function createPost() { const content = document.getElementById('post-content').value.trim(); const author = currentUserSession?.username; if (!author) return showError('You must be logged in to create a post'); if (!content && currentPostMedia.length === 0) return showError('Post content cannot be empty'); try { const postData = { author_username: author, content }; if (currentPostMedia.length > 0) postData.media = currentPostMedia[0]; const response = await fetch('/api/posts', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': localStorage.getItem('auth_token') ? `Bearer ${localStorage.getItem('auth_token')}` : '' }, body: JSON.stringify(postData) }); if (response.ok) { const newPost = await response.json(); posts.unshift(newPost); renderPosts(); savePostsToLocalStorage(); closeCreatePostModal(); showSuccess('Post published successfully!'); } else { const error = await response.json(); showError(error.error || 'Failed to create post'); createPostLocally(content, author); } } catch (error) { showError('Failed to create post. Saving locally.'); createPostLocally(content, author); } }
-function createPostLocally(content, author) { const newPost = { id: generatePostId(), author, content, media: currentPostMedia.length > 0 ? currentPostMedia[0] : null, timestamp: new Date().toISOString(), likes: 0, comments: [] }; posts.unshift(newPost); savePostsToLocalStorage(); addPostToFeed(newPost); closeCreatePostModal(); showSuccess('Post published locally!'); }
+
+async function togglePostPrivacy(postId, currentVisibility) {
+    const newVisibility = currentVisibility === 'private' ? 'public' : 'private';
+    const token = localStorage.getItem('auth_token');
+    try {
+        const response = await fetch(`/api/posts/${postId}/visibility`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' }, body: JSON.stringify({ visibility: newVisibility }) });
+        if (!response.ok) { const error = await response.json(); throw new Error(error.error || 'Failed to change visibility'); }
+        const data = await response.json();
+        showSuccess(`Post is now ${data.visibility}`);
+        const postIndex = posts.findIndex(p => p.id === postId);
+        if (postIndex !== -1) posts[postIndex].visibility = newVisibility;
+        renderPosts();
+    } catch (error) { showError(error.message); }
+}
+
+async function deletePost(postId) {
+    if (!confirm('Are you sure you want to delete this post? This action cannot be undone.')) return;
+    const token = localStorage.getItem('auth_token');
+    try {
+        const response = await fetch(`/api/posts/${postId}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' }, body: JSON.stringify({ username: currentUserSession?.username }) });
+        if (!response.ok) { const error = await response.json(); throw new Error(error.error || 'Failed to delete post'); }
+        posts = posts.filter(p => p.id !== postId);
+        const postElement = document.querySelector(`[data-post-id="${postId}"]`);
+        if (postElement) postElement.remove();
+        showSuccess('Post deleted successfully');
+    } catch (error) { showError(error.message); }
+}
+
+function renderPosts() { const postsContainer = document.getElementById('posts-container'); if (!postsContainer) { createPostsContainer(); return; } let postsList = postsContainer.querySelector('.posts-list'); if (!postsList) { postsList = document.createElement('div'); postsList.className = 'posts-list'; postsContainer.appendChild(postsList); } postsList.innerHTML = ''; if (posts.length === 0) return; const sortedPosts = [...posts].sort((a, b) => new Date(b.created_at || b.timestamp || 0) - new Date(a.created_at || a.timestamp || 0)); sortedPosts.forEach(post => { postsList.appendChild(createPostElement(post)); }); if (pendingPostId) { setTimeout(() => { const targetPost = document.querySelector(`[data-post-id="${pendingPostId}"]`); if (targetPost) { targetPost.scrollIntoView({ behavior: 'smooth', block: 'center' }); targetPost.classList.add('highlighted-post'); setTimeout(() => targetPost.classList.remove('highlighted-post'), 3000); } pendingPostId = null; }, 100); } }
+
+async function createPost() {
+    const content = document.getElementById('post-content').value.trim();
+    const author = currentUserSession?.username;
+    if (!author) return showError('You must be logged in to create a post');
+    if (!content && currentPostMedia.length === 0) return showError('Post content cannot be empty');
+    try {
+        const postData = { author_username: author, content };
+        if (currentPostMedia.length > 0) postData.media = currentPostMedia[0];
+        const response = await fetch('/api/posts', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': localStorage.getItem('auth_token') ? `Bearer ${localStorage.getItem('auth_token')}` : '' }, body: JSON.stringify(postData) });
+        if (response.ok) {
+            const newPost = normalizePost(await response.json());
+            posts.unshift(newPost);
+            renderPosts();
+            savePostsToLocalStorage();
+            closeCreatePostModal();
+            showSuccess('Post published successfully!');
+        } else {
+            const error = await response.json();
+            showError(error.error || 'Failed to create post');
+            createPostLocally(content, author);
+        }
+    } catch (error) { showError('Failed to create post. Saving locally.'); createPostLocally(content, author); }
+}
+
+function createPostLocally(content, author) {
+    const newPost = normalizePost({ id: generatePostId(), author_username: author, content, media: currentPostMedia.length > 0 ? currentPostMedia[0] : null, created_at: new Date().toISOString(), likes_count: 0, comments_count: 0, visibility: 'public' });
+    posts.unshift(newPost);
+    savePostsToLocalStorage();
+    addPostToFeed(newPost);
+    closeCreatePostModal();
+    showSuccess('Post published locally!');
+}
+
 function savePostsToLocalStorage() { localStorage.setItem('messageMatePosts', JSON.stringify(posts)); }
-async function likePost(postId) { const username = currentUserSession?.username; if (!username) return showError('You must be logged in to like posts'); try { const response = await fetch(`/api/posts/${postId}/like`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': localStorage.getItem('auth_token') ? `Bearer ${localStorage.getItem('auth_token')}` : '' }, body: JSON.stringify({ username }) }); if (response.ok) { const result = await response.json(); const postIndex = posts.findIndex(p => p.id === postId); if (postIndex >= 0) { posts[postIndex].likes = result.likesCount; posts[postIndex].userLiked = result.userLiked; updatePostLikesUI(postId, result.likesCount, result.userLiked); savePostsToLocalStorage(); } } else { const error = await response.json(); showError(error.error || 'Failed to like post'); likePostLocally(postId); } } catch (error) { showError('Failed to like post. Liking locally.'); likePostLocally(postId); } }
-function likePostLocally(postId) { const post = posts.find(p => p.id === postId); if (!post) return; if (!post.likes) post.likes = 0; post.likes += 1; post.userLiked = true; savePostsToLocalStorage(); updatePostLikesUI(postId, post.likes, true); showSuccess('Liked!'); }
+
+async function likePost(postId) {
+    const username = currentUserSession?.username;
+    if (!username) return showError('You must be logged in to like posts');
+    try {
+        const response = await fetch(`/api/posts/${postId}/like`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': localStorage.getItem('auth_token') ? `Bearer ${localStorage.getItem('auth_token')}` : '' }, body: JSON.stringify({ username }) });
+        if (response.ok) {
+            const result = await response.json();
+            const postIndex = posts.findIndex(p => p.id === postId);
+            if (postIndex >= 0) { posts[postIndex].likes = result.likesCount; posts[postIndex].likes_count = result.likesCount; posts[postIndex].userLiked = result.userLiked; updatePostLikesUI(postId, result.likesCount, result.userLiked); savePostsToLocalStorage(); }
+        } else { const error = await response.json(); showError(error.error || 'Failed to like post'); likePostLocally(postId); }
+    } catch (error) { showError('Failed to like post. Liking locally.'); likePostLocally(postId); }
+}
+
+function likePostLocally(postId) { const post = posts.find(p => p.id === postId); if (!post) return; const newCount = (post.likes_count || 0) + 1; post.likes = newCount; post.likes_count = newCount; post.userLiked = true; savePostsToLocalStorage(); updatePostLikesUI(postId, newCount, true); showSuccess('Liked!'); }
 function updatePostLikesUI(postId, likesCount, userLiked) { const postElement = document.querySelector(`[data-post-id="${postId}"]`); if (postElement) { const likesElement = postElement.querySelector('.post-likes'), likeButton = postElement.querySelector('.post-action.like i'); if (likesElement) likesElement.innerHTML = `<i class="fas fa-thumbs-up"></i> ${likesCount}`; if (likeButton) likeButton.className = userLiked ? 'fas fa-thumbs-up' : 'far fa-thumbs-up'; } }
-async function addComment(postId, text) { const username = currentUserSession?.username; if (!username) return showError('You must be logged in to comment'); try { const response = await fetch(`/api/posts/${postId}/comments`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': localStorage.getItem('auth_token') ? `Bearer ${localStorage.getItem('auth_token')}` : '' }, body: JSON.stringify({ author_username: username, content: text }) }); if (response.ok) { const newComment = await response.json(); const postIndex = posts.findIndex(p => p.id === postId); if (postIndex >= 0) { if (!posts[postIndex].comments) posts[postIndex].comments = []; posts[postIndex].comments.push(newComment); updateCommentsUI(postId); savePostsToLocalStorage(); } } else { const error = await response.json(); showError(error.error || 'Failed to add comment'); addCommentLocally(postId, text, username); } } catch (error) { showError('Failed to add comment. Adding locally.'); addCommentLocally(postId, text, username); } }
-function addCommentLocally(postId, text, username) { const post = posts.find(p => p.id === postId); if (!post) return; if (!post.comments) post.comments = []; post.comments.push({ author: username, text, timestamp: new Date().toISOString() }); savePostsToLocalStorage(); updateCommentsUI(postId); }
-function updateCommentsUI(postId) { const postIndex = posts.findIndex(p => p.id === postId); if (postIndex < 0) return; const post = posts[postIndex], postElement = document.querySelector(`[data-post-id="${postId}"]`); if (postElement) { const commentsCount = postElement.querySelector('.post-comments-count'); if (commentsCount) commentsCount.textContent = `${post.comments ? post.comments.length : 0} comments`; const commentsList = document.getElementById(`comments-list-${postId}`); if (commentsList) { commentsList.innerHTML = ''; if (post.comments && post.comments.length > 0) { post.comments.forEach(comment => { const commentElement = document.createElement('div'); commentElement.className = 'comment'; const cp = getUserProfile(comment.author_username || comment.author); commentElement.innerHTML = `<img class="comment-avatar" src="${cp.avatar || `https://i.pravatar.cc/32?u=${comment.author_username || comment.author}`}" alt="${comment.author_username || comment.author}"><div class="comment-content"><div class="comment-author">${cp.display_name || cp.displayName || (comment.author_username || comment.author)}</div><div class="comment-text">${escapeHtml(comment.content || comment.text)}</div></div>`; commentsList.appendChild(commentElement); }); } else commentsList.innerHTML = '<div class="no-comments">No comments yet</div>'; } const commentsSection = document.getElementById(`comments-${postId}`); if (commentsSection) commentsSection.style.display = 'block'; } }
-function toggleComments(postId) { const commentsSection = document.getElementById(`comments-${postId}`), commentInput = document.getElementById(`comment-input-${postId}`); if (commentsSection) { if (commentsSection.style.display === 'none') { commentsSection.style.display = 'block'; setTimeout(() => { if (commentInput) commentInput.focus(); }, 100); } else commentsSection.style.display = 'none'; } }
+
+// 🔥 NEW: Load comments for a post from API
+async function loadCommentsForPost(postId) {
+    const commentsList = document.getElementById(`comments-list-${postId}`);
+    if (!commentsList) return;
+    try {
+        const response = await fetch(`/api/posts/${postId}/comments`);
+        if (!response.ok) { commentsList.innerHTML = '<div class="no-comments">No comments yet</div>'; return; }
+        const comments = await response.json();
+        if (!comments || comments.length === 0) { commentsList.innerHTML = '<div class="no-comments">No comments yet</div>'; return; }
+        commentsList.innerHTML = '';
+        comments.forEach(comment => {
+            const cp = getUserProfile(comment.author_username || comment.author);
+            const commentElement = document.createElement('div'); commentElement.className = 'comment';
+            commentElement.innerHTML = `<img class="comment-avatar" src="${cp.avatar || `https://i.pravatar.cc/32?u=${comment.author_username || comment.author}`}" alt="${comment.author_username || comment.author}"><div class="comment-content"><div class="comment-author">${cp.display_name || cp.displayName || (comment.author_username || comment.author)}</div><div class="comment-text">${escapeHtml(comment.content || comment.text)}</div></div>`;
+            commentsList.appendChild(commentElement);
+        });
+    } catch (e) { commentsList.innerHTML = '<div class="no-comments">Could not load comments</div>'; }
+}
+
+async function addComment(postId, text) {
+    const username = currentUserSession?.username;
+    if (!username) return showError('You must be logged in to comment');
+    try {
+        const response = await fetch(`/api/posts/${postId}/comments`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': localStorage.getItem('auth_token') ? `Bearer ${localStorage.getItem('auth_token')}` : '' }, body: JSON.stringify({ author_username: username, content: text }) });
+        if (response.ok) {
+            await loadCommentsForPost(postId);
+            const postIndex = posts.findIndex(p => p.id === postId);
+            if (postIndex >= 0) {
+                const newCount = (posts[postIndex].comments_count || 0) + 1;
+                posts[postIndex].comments_count = newCount;
+                const postEl = document.querySelector(`[data-post-id="${postId}"]`);
+                if (postEl) { const cc = postEl.querySelector('.post-comments-count'); if (cc) cc.textContent = `${newCount} comments`; }
+            }
+        } else { const error = await response.json(); showError(error.error || 'Failed to add comment'); }
+    } catch (error) { showError('Failed to add comment.'); }
+}
+
+async function toggleComments(postId) {
+    const commentsSection = document.getElementById(`comments-${postId}`), commentInput = document.getElementById(`comment-input-${postId}`);
+    if (!commentsSection) return;
+    if (commentsSection.style.display === 'none') {
+        commentsSection.style.display = 'block';
+        await loadCommentsForPost(postId);
+        setTimeout(() => { if (commentInput) commentInput.focus(); }, 100);
+    } else {
+        commentsSection.style.display = 'none';
+    }
+}
 function closeComments(postId) { const commentsSection = document.getElementById(`comments-${postId}`); if (commentsSection) commentsSection.style.display = 'none'; }
 function addCommentFromInput(postId) { const postElement = document.querySelector(`[data-post-id="${postId}"]`); if (!postElement) return; const input = document.getElementById(`comment-input-${postId}`), text = input.value.trim(); if (text) { addComment(postId, text); input.value = ''; } }
 function handleCommentKeypress(event, postId) { if (event.key === 'Enter') { const input = event.target, text = input.value.trim(); if (text) { addComment(postId, text); input.value = ''; } } }
-function sharePost(postId) { const post = posts.find(p => p.id === postId); if (!post) return; const url = new URL(window.location.href); url.searchParams.set('post', postId); const shareUrl = url.href; navigator.clipboard.writeText(shareUrl).then(() => showSuccess('Post link copied to clipboard!')).catch(() => showError('Failed to copy post link')); }
-function addPostToFeed(post) { const postsContainer = document.getElementById('posts-container'); if (!postsContainer) return; let postsList = postsContainer.querySelector('.posts-list'); if (!postsList) { postsList = document.createElement('div'); postsList.className = 'posts-list'; postsContainer.appendChild(postsList); } const existingPost = document.querySelector(`[data-post-id="${post.id}"]`); if (existingPost) return; const postElement = createPostElement(post); postsList.insertBefore(postElement, postsList.firstChild); }
+function sharePost(postId) { const url = new URL(window.location.href); url.searchParams.set('post', postId); const shareUrl = url.href; navigator.clipboard.writeText(shareUrl).then(() => showSuccess('Post link copied to clipboard!')).catch(() => showError('Failed to copy post link')); }
+function addPostToFeed(post) { const normalized = normalizePost(post); const postsContainer = document.getElementById('posts-container'); if (!postsContainer) return; let postsList = postsContainer.querySelector('.posts-list'); if (!postsList) { postsList = document.createElement('div'); postsList.className = 'posts-list'; postsContainer.appendChild(postsList); } const existingPost = document.querySelector(`[data-post-id="${normalized.id}"]`); if (existingPost) return; const postElement = createPostElement(normalized); postsList.insertBefore(postElement, postsList.firstChild); }
 function generatePostId() { return 'post_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9); }
 function openCreatePostModal() { const modal = document.getElementById('create-post-modal'); if (modal) { modal.style.display = 'flex'; const currentUser = currentUserSession?.username; if (currentUser) { const userProfile = getUserProfile(currentUser); document.getElementById('post-author-avatar').src = userProfile.avatar || `https://i.pravatar.cc/50?u=${currentUser}`; document.getElementById('post-author-name').textContent = userProfile.display_name || userProfile.displayName || currentUser; } document.getElementById('post-content').value = ''; document.getElementById('post-char-count').textContent = '0'; document.getElementById('post-media-preview').innerHTML = ''; document.getElementById('submit-post-btn').disabled = true; currentPostMedia = []; } }
 function closeCreatePostModal() { const modal = document.getElementById('create-post-modal'); if (modal) modal.style.display = 'none'; }
@@ -6769,8 +6825,153 @@ function openVideoUpload() { const videoUrl = prompt('Enter video URL (for demo 
 function openLocationShare() { alert('Location sharing would be implemented here in a real app'); }
 function addMediaToPost(type, url) { currentPostMedia = [{ type, url }]; const previewContainer = document.getElementById('post-media-preview'); if (previewContainer) { previewContainer.innerHTML = `<div class="media-preview-item">${type === 'image' ? `<img src="${url}" alt="Preview">` : `<video controls><source src="${url}" type="video/mp4"></video>`}<button class="remove-media" onclick="removeMedia()">×</button></div>`; } const submitBtn = document.getElementById('submit-post-btn'); if (submitBtn) submitBtn.disabled = false; }
 function removeMedia() { currentPostMedia = []; const previewContainer = document.getElementById('post-media-preview'); if (previewContainer) previewContainer.innerHTML = ''; const content = document.getElementById('post-content').value.trim(); const submitBtn = document.getElementById('submit-post-btn'); if (submitBtn && !content) submitBtn.disabled = true; }
-function formatPostTime(timestamp) { const now = new Date(), postTime = new Date(timestamp), diffMs = now - postTime, diffMins = Math.floor(diffMs / 60000), diffHours = Math.floor(diffMs / 3600000), diffDays = Math.floor(diffMs / 86400000); if (diffMins < 1) return 'Just now'; if (diffMins < 60) return `${diffMins}m ago`; if (diffHours < 24) return `${diffHours}h ago`; if (diffDays < 7) return `${diffDays}d ago`; return postTime.toLocaleDateString(); }
+
+// 🔥 FIXED: handle invalid dates gracefully
+function formatPostTime(timestamp) {
+    if (!timestamp) return 'Just now';
+    const postTime = new Date(timestamp);
+    if (isNaN(postTime.getTime())) return 'Unknown time';
+    const now = new Date(), diffMs = now - postTime;
+    if (diffMs < 0) return postTime.toLocaleDateString();
+    const diffMins = Math.floor(diffMs / 60000), diffHours = Math.floor(diffMs / 3600000), diffDays = Math.floor(diffMs / 86400000);
+    if (diffMins < 1) return 'Just now';
+    if (diffMins < 60) return `${diffMins}m ago`;
+    if (diffHours < 24) return `${diffHours}h ago`;
+    if (diffDays < 7) return `${diffDays}d ago`;
+    return postTime.toLocaleDateString();
+}
+
 function getUserProfile(username) { if (profileCache[username]) return profileCache[username]; const profiles = JSON.parse(localStorage.getItem('userProfiles')) || {}; if (profiles[username]) return profiles[username]; return { username, display_name: username, displayName: username, avatar: `https://i.pravatar.cc/50?u=${username}` }; }
+
+// ============================================================
+// ===== PURCHASE FLOW (for paid posts) =====
+// ============================================================
+let activePurchase = null;
+
+function openPurchaseModal(postId, price) {
+    // Remove any existing modal
+    document.querySelectorAll('.purchase-modal-overlay').forEach(el => el.remove());
+
+    const post = posts.find(p => p.id === postId);
+    const titlePreview = post ? String(post.content || '').substring(0, 60) : 'Premium content';
+
+    const overlay = document.createElement('div');
+    overlay.className = 'purchase-modal-overlay';
+    overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;';
+    overlay.innerHTML = `
+        <div class="purchase-modal" style="background:white;border-radius:12px;padding:24px;max-width:400px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,0.3);">
+            <div style="text-align:center;margin-bottom:16px;">
+                <div style="font-size:32px;margin-bottom:8px;">🔓</div>
+                <h3 style="margin:0 0 4px;color:#1a1a2e;font-size:18px;">Unlock Premium Content</h3>
+                <p style="margin:0;color:#65676b;font-size:13px;">${escapeHtml(titlePreview)}</p>
+            </div>
+            <div style="background:#f0f4ff;border-radius:8px;padding:12px;margin-bottom:16px;text-align:center;">
+                <div style="font-size:11px;color:#65676b;text-transform:uppercase;letter-spacing:0.5px;">Amount to pay</div>
+                <div style="font-size:28px;font-weight:700;color:#4267B2;">KES ${price}</div>
+            </div>
+            <label style="display:block;font-size:13px;font-weight:600;color:#1a1a2e;margin-bottom:6px;">M-Pesa Phone Number</label>
+            <input type="tel" id="purchase-phone-input" placeholder="e.g. 0712345678" style="width:100%;padding:12px;border:2px solid #ddd;border-radius:8px;font-size:15px;box-sizing:border-box;margin-bottom:8px;" />
+            <div style="font-size:11px;color:#65676b;margin-bottom:16px;">You will receive a PIN prompt on this number. Enter your M-Pesa PIN to confirm.</div>
+            <div id="purchase-status-msg" style="display:none;padding:10px;border-radius:8px;margin-bottom:12px;font-size:13px;text-align:center;white-space:pre-line;"></div>
+            <div style="display:flex;gap:8px;">
+                <button onclick="closePurchaseModal()" style="flex:1;padding:12px;border:1px solid #ddd;background:white;border-radius:8px;cursor:pointer;font-weight:600;color:#65676b;font-family:inherit;">Cancel</button>
+                <button id="purchase-submit-btn" onclick="submitPurchase('${postId}', ${price})" style="flex:2;padding:12px;border:none;background:linear-gradient(135deg,#4267B2,#5b7fd4);color:white;border-radius:8px;cursor:pointer;font-weight:600;font-family:inherit;">Pay KES ${price}</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', function(e) { if (e.target === overlay) closePurchaseModal(); });
+    const lastPhone = localStorage.getItem('lastMpesaPhone') || '';
+    const phoneInput = document.getElementById('purchase-phone-input');
+    if (phoneInput) { phoneInput.value = lastPhone; phoneInput.focus(); }
+}
+
+function closePurchaseModal() {
+    document.querySelectorAll('.purchase-modal-overlay').forEach(el => el.remove());
+    activePurchase = null;
+}
+
+async function submitPurchase(postId, price) {
+    const phoneInput = document.getElementById('purchase-phone-input');
+    const submitBtn = document.getElementById('purchase-submit-btn');
+    const phone = phoneInput?.value?.trim();
+    if (!phone) { showPurchaseStatus('Please enter your M-Pesa phone number', 'error'); return; }
+    const digits = phone.replace(/\D/g, '');
+    if (digits.length < 9) { showPurchaseStatus('Enter a valid Kenyan phone (e.g. 0712345678)', 'error'); return; }
+    const username = currentUserSession?.username;
+    if (!username) { showPurchaseStatus('You must be logged in', 'error'); return; }
+    const email = currentUserSession?.email || `${username}@messagemate.app`;
+    localStorage.setItem('lastMpesaPhone', phone);
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Sending STK push...'; submitBtn.style.opacity = '0.6'; }
+    showPurchaseStatus('📱 Sending payment request to your phone...', 'info');
+    try {
+        const response = await fetch('/api/purchase/initiate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ item_id: postId, buyer_username: username, buyer_email: email, buyer_phone: phone })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+            if (response.status === 409 && data.already_owned) {
+                showPurchaseStatus('✅ You already own this item!', 'success');
+                setTimeout(() => { closePurchaseModal(); loadPosts(); }, 1500);
+                return;
+            }
+            throw new Error(data.error || 'Failed to initiate payment');
+        }
+        activePurchase = { reference: data.reference, postId, price };
+        if (submitBtn) { submitBtn.textContent = 'Waiting for PIN...'; }
+        showPurchaseStatus(`📱 Check your phone (${data.phone}) and enter your M-Pesa PIN.\nRef: ${data.reference.substring(0, 24)}...`, 'info');
+        pollPurchaseStatus(data.reference, postId);
+    } catch (err) {
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = `Pay KES ${price}`; submitBtn.style.opacity = '1'; }
+        showPurchaseStatus('❌ ' + err.message, 'error');
+    }
+}
+
+function showPurchaseStatus(message, type) {
+    const statusMsg = document.getElementById('purchase-status-msg');
+    if (!statusMsg) return;
+    statusMsg.style.display = 'block';
+    statusMsg.textContent = message;
+    if (type === 'error') { statusMsg.style.background = '#fee'; statusMsg.style.color = '#c00'; }
+    else if (type === 'success') { statusMsg.style.background = '#e8f5e9'; statusMsg.style.color = '#2e7d32'; }
+    else { statusMsg.style.background = '#e3f2fd'; statusMsg.style.color = '#1565c0'; }
+}
+
+async function pollPurchaseStatus(reference, postId) {
+    const maxAttempts = 40; // 40 * 3s = 120s
+    let attempts = 0;
+    const poll = async () => {
+        attempts++;
+        if (!activePurchase || activePurchase.reference !== reference) return;
+        if (attempts > maxAttempts) {
+            showPurchaseStatus('⏱️ Payment timed out. Check your M-Pesa messages. If you paid, tap "Verify" or refresh.', 'error');
+            const submitBtn = document.getElementById('purchase-submit-btn');
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Retry'; submitBtn.style.opacity = '1'; }
+            return;
+        }
+        try {
+            const response = await fetch(`/api/purchase/status/${encodeURIComponent(reference)}`);
+            if (response.ok) {
+                const data = await response.json();
+                const purchase = data.purchase;
+                if (purchase && purchase.status === 'success') {
+                    showPurchaseStatus('🎉 Payment successful! Unlocking...', 'success');
+                    setTimeout(() => { closePurchaseModal(); loadPosts(); showSuccess('✅ Purchase complete! Content unlocked.'); }, 1200);
+                    return;
+                } else if (purchase && purchase.status === 'failed') {
+                    showPurchaseStatus('❌ Payment failed: ' + (purchase.failure_reason || 'try again'), 'error');
+                    const submitBtn = document.getElementById('purchase-submit-btn');
+                    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Retry'; submitBtn.style.opacity = '1'; }
+                    return;
+                }
+            }
+        } catch (e) {}
+        setTimeout(poll, 3000);
+    };
+    poll();
+}
 
 async function sendMessage() {
     const content = elements.messageInput.value.trim(); const username = currentUserSession?.username;
@@ -6807,7 +7008,7 @@ async function blockUser(usernameToBlock) { if (!confirm(`Are you sure you want 
 
 function initSocket() {
     if (operaMessenger.isOperaMini) { operaMessenger.startPolling((message) => { const isOwnMessage = message.username === currentUserSession?.username; const isAIResponse = message.username === 'AI' || message.username === 'Bot'; if (!isOwnMessage || isAIResponse) { let replyImageUrl = null; if (message.id && pendingReplyImages[message.id]) replyImageUrl = pendingReplyImages[message.id]; if (message.id) { messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache(); } displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to, message.username, message.id, true, null, null, message.image_url, replyImageUrl, message.created_at || new Date().toISOString()); if (document.visibilityState !== 'visible' && !isOwnMessage) showNotification(message.username, message.content); } }, (messageId) => { const messageElement = document.querySelector(`[data-id="${messageId}"]`); if (messageElement) { messageElement.remove(); showSuccess('Message deleted (by another user)'); } delete messageContentCache[messageId]; saveMessageCache(); if (replyToMessageId && replyToMessageId === messageId) updateReplyPreviewDeleted(); }); setTimeout(() => loadMessages(), 1000); return; }
-    try { socket = io({ transports: ['polling', 'websocket'], upgrade: false, forceNew: true, reconnection: true, reconnectionAttempts: 10, reconnectionDelay: 1000, reconnectionDelayMax: 5000, timeout: 20000 }); socket.on('connect', () => { const username = currentUserSession?.username; if (username) { socket.emit('user-online', username); socket.emit('join-user-room', username); } setTimeout(addTouchListenersToExistingMessages, 1000); socket.on('game-update', handleGameUpdate); }); socket.on('new-message', (message) => { const isOwnMessage = message.username === currentUserSession?.username; const isAIResponse = message.username === 'AI' || message.username === 'Bot'; if (isOwnMessage) { const userMessages = document.querySelectorAll(`.message[data-username="${message.username}"]:not([data-id]), .message.sent:not([data-id])`); userMessages.forEach(msg => { if (msg.dataset.content === message.content && !msg.dataset.id) { msg.dataset.id = message.id; msg.setAttribute('data-id', message.id); } }); } if (message.id) { messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache(); } const existingMessage = document.querySelector(`[data-id="${message.id}"]`); if (!existingMessage && (!isOwnMessage || isAIResponse)) { let replyImageUrl = null; if (message.id && pendingReplyImages[message.id]) replyImageUrl = pendingReplyImages[message.id]; displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to, message.username, message.id, true, null, null, message.image_url, replyImageUrl, message.created_at || new Date().toISOString()); if (document.visibilityState !== 'visible' && !isOwnMessage) showNotification(message.username, message.content); } }); socket.on('chat-messages', (messages) => renderMessages(messages, true)); socket.on('message-deleted', (messageId) => { const messageElement = document.querySelector(`[data-id="${messageId}"]`); if (messageElement) { messageElement.remove(); showSuccess('Message deleted (by another user)'); } delete messageContentCache[messageId]; saveMessageCache(); if (replyToMessageId && replyToMessageId === messageId) updateReplyPreviewDeleted(); }); socket.on('clear-all-messages', () => { const chatContainer = document.getElementById('chat-container'); if (chatContainer) { chatContainer.innerHTML = ''; showInfo('All public messages have been cleared by Admin0.'); } messageContentCache = {}; saveMessageCache(); }); socket.on('user-status-change', (data) => { onlineUsers = data.onlineUsers || []; updateOnlineUsersList(onlineUsers); if (data.username && data.status) updateAllMessagesFromUser(data.username, data.status, data.lastSeen); updateUserStatusIndicator(data.username, data.status, data.lastSeen); }); socket.on('user-typing-start', (data) => showTypingIndicator(data.username)); socket.on('user-typing-stop', (data) => hideTypingIndicator(data.username)); socket.on('post-deleted', (postId) => { posts = posts.filter(p => p.id !== postId); const postElement = document.querySelector(`[data-post-id="${postId}"]`); if (postElement) postElement.remove(); }); socket.on('post-visibility-changed', (updatedPost) => { const index = posts.findIndex(p => p.id === updatedPost.id); if (index !== -1) posts[index] = updatedPost; renderPosts(); }); socket.on('disconnect', (reason) => {}); socket.on('connect_error', (error) => {}); const heartbeatInterval = setInterval(() => { const username = currentUserSession?.username; if (username && socket.connected) socket.emit('user-online', username); }, 120000); window.addEventListener('beforeunload', () => { clearInterval(heartbeatInterval); if (window.socketFallback) clearInterval(window.socketFallback); if (operaMessenger) operaMessenger.stopPolling(); if (usersRefreshInterval) clearInterval(usersRefreshInterval); saveMessageCache(); if (gameRoomCode && socket) socket.emit('leave-game-room', gameRoomCode); }); } catch (e) {}
+    try { socket = io({ transports: ['polling', 'websocket'], upgrade: false, forceNew: true, reconnection: true, reconnectionAttempts: 10, reconnectionDelay: 1000, reconnectionDelayMax: 5000, timeout: 20000 }); socket.on('connect', () => { const username = currentUserSession?.username; if (username) { socket.emit('user-online', username); socket.emit('join-user-room', username); } setTimeout(addTouchListenersToExistingMessages, 1000); socket.on('game-update', handleGameUpdate); }); socket.on('new-message', (message) => { const isOwnMessage = message.username === currentUserSession?.username; const isAIResponse = message.username === 'AI' || message.username === 'Bot'; if (isOwnMessage) { const userMessages = document.querySelectorAll(`.message[data-username="${message.username}"]:not([data-id]), .message.sent:not([data-id])`); userMessages.forEach(msg => { if (msg.dataset.content === message.content && !msg.dataset.id) { msg.dataset.id = message.id; msg.setAttribute('data-id', message.id); } }); } if (message.id) { messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache(); } const existingMessage = document.querySelector(`[data-id="${message.id}"]`); if (!existingMessage && (!isOwnMessage || isAIResponse)) { let replyImageUrl = null; if (message.id && pendingReplyImages[message.id]) replyImageUrl = pendingReplyImages[message.id]; displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to, message.username, message.id, true, null, null, message.image_url, replyImageUrl, message.created_at || new Date().toISOString()); if (document.visibilityState !== 'visible' && !isOwnMessage) showNotification(message.username, message.content); } }); socket.on('chat-messages', (messages) => renderMessages(messages, true)); socket.on('message-deleted', (messageId) => { const messageElement = document.querySelector(`[data-id="${messageId}"]`); if (messageElement) { messageElement.remove(); showSuccess('Message deleted (by another user)'); } delete messageContentCache[messageId]; saveMessageCache(); if (replyToMessageId && replyToMessageId === messageId) updateReplyPreviewDeleted(); }); socket.on('clear-all-messages', () => { const chatContainer = document.getElementById('chat-container'); if (chatContainer) { chatContainer.innerHTML = ''; showInfo('All public messages have been cleared by Admin0.'); } messageContentCache = {}; saveMessageCache(); }); socket.on('user-status-change', (data) => { onlineUsers = data.onlineUsers || []; updateOnlineUsersList(onlineUsers); if (data.username && data.status) updateAllMessagesFromUser(data.username, data.status, data.lastSeen); updateUserStatusIndicator(data.username, data.status, data.lastSeen); }); socket.on('user-typing-start', (data) => showTypingIndicator(data.username)); socket.on('user-typing-stop', (data) => hideTypingIndicator(data.username)); socket.on('post-deleted', (postId) => { posts = posts.filter(p => p.id !== postId); const postElement = document.querySelector(`[data-post-id="${postId}"]`); if (postElement) postElement.remove(); }); socket.on('post-visibility-changed', (updatedPost) => { const index = posts.findIndex(p => p.id === updatedPost.id); if (index !== -1) posts[index] = normalizePost(updatedPost); renderPosts(); }); socket.on('disconnect', (reason) => {}); socket.on('connect_error', (error) => {}); const heartbeatInterval = setInterval(() => { const username = currentUserSession?.username; if (username && socket.connected) socket.emit('user-online', username); }, 120000); window.addEventListener('beforeunload', () => { clearInterval(heartbeatInterval); if (window.socketFallback) clearInterval(window.socketFallback); if (operaMessenger) operaMessenger.stopPolling(); if (usersRefreshInterval) clearInterval(usersRefreshInterval); saveMessageCache(); if (gameRoomCode && socket) socket.emit('leave-game-room', gameRoomCode); }); } catch (e) {}
 }
 
 function updateReplyPreviewDeleted() { if (elements.replyPreview) { elements.replyPreview.innerHTML = `<div class="reply-preview" style="background-color: #ffebee; border-left-color: #f44336;"><div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:#d32f2f;">The message you replied to was deleted.</span><button onclick="clearReply()" style="margin-left:5px;font-size:12px;padding:2px 5px;">Cancel</button></div></div>`; } }
@@ -6817,6 +7018,6 @@ const currentUserForInit = currentUserSession?.username;
 if (currentUserForInit) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); publishPresence(); }
 document.addEventListener('click', function (e) { if (e.target.tagName === 'IMG' && e.target.closest('.message')) openZoom(e.target.src); });
 // --- END OF JAVASCRIPT CODE ---
-        </script>
+</script>
 </body>
 </html>
