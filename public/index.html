@@ -5357,7 +5357,7 @@ if (typeof io === 'undefined') {
     window.io = function() { return { on: function() {}, emit: function() {}, connected: false, disconnect: function() {} }; };
 }
 
-// ===== Injected CSS: bubble fixes + post dropdown + purchase modal =====
+// ===== Injected CSS: bubbles + post dropdown + paywall + purchase modal =====
 (function injectFixStyles() {
     if (document.getElementById('fix-styles-v3')) return;
     const style = document.createElement('style');
@@ -5372,45 +5372,16 @@ if (typeof io === 'undefined') {
         .user-status-indicator.online, .status-dot.online, .online-dot { background-color: #31a24c !important; }
         .user-status-indicator.offline { background-color: #bcc0c4 !important; }
 
-        /* Post dropdown menu */
         .post-header-actions { position: relative !important; }
-        .post-dropdown {
-            display: none;
-            position: absolute;
-            right: 0;
-            top: 100%;
-            background: white;
-            border: 1px solid #ddd;
-            border-radius: 8px;
-            box-shadow: 0 4px 16px rgba(0,0,0,0.15);
-            min-width: 180px;
-            z-index: 1000;
-            overflow: hidden;
-            padding: 4px 0;
-        }
+        .post-dropdown { display: none; position: absolute; right: 0; top: 100%; background: white; border: 1px solid #ddd; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.15); min-width: 180px; z-index: 1000; overflow: hidden; padding: 4px 0; }
         .post-dropdown.active { display: block !important; }
-        .post-dropdown button {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            width: 100%;
-            padding: 10px 14px;
-            text-align: left;
-            border: none;
-            background: transparent;
-            cursor: pointer;
-            font-size: 14px;
-            color: #1a1a2e;
-            font-weight: 500;
-            font-family: inherit;
-        }
+        .post-dropdown button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 14px; text-align: left; border: none; background: transparent; cursor: pointer; font-size: 14px; color: #1a1a2e; font-weight: 500; font-family: inherit; }
         .post-dropdown button:hover { background: #f0f4ff; }
         .post-dropdown button.delete-btn { color: #e53e3e; }
         .post-dropdown button.privacy-btn { color: #4267B2; }
         .post-menu-btn { background: transparent; border: none; padding: 6px 10px; cursor: pointer; border-radius: 50%; color: #65676b; }
         .post-menu-btn:hover { background: #f0f2f5; }
 
-        /* Paywall card */
         .post-paywall { background: linear-gradient(135deg, #f8f5ff 0%, #eef4ff 100%); border: 1px solid #d0d8ff; border-radius: 10px; padding: 18px 16px; margin: 10px 0; text-align: center; }
         .post-paywall .lock-icon { font-size: 32px; margin-bottom: 6px; display: block; }
         .post-paywall .paywall-title { font-weight: 700; color: #1a1a2e; margin-bottom: 4px; font-size: 15px; }
@@ -5419,7 +5390,6 @@ if (typeof io === 'undefined') {
         .post-paywall .paywall-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(66,103,178,0.4); }
         .post-paywall .paywall-btn:active { transform: translateY(0); }
 
-        /* Purchase modal */
         .purchase-modal-overlay { animation: fadeInModal 0.2s ease-out; }
         @keyframes fadeInModal { from { opacity: 0; } to { opacity: 1; } }
         @keyframes slideUpModal { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
@@ -5432,7 +5402,6 @@ if (typeof io === 'undefined') {
 const SUPABASE_URL = 'https://rqissetffrnkfzfgsngm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJxaXNzZXRmZnJua2Z6ZmdzbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkxNzU2NzIsImV4cCI6MjA3NDc1MTY3Mn0.6tCuI4yhn3EXlua9na4kkgMqX6PL00GxjEuY0QG2bTg';
 
-// Facebook-like grace period: user stays "online" 5 minutes after last activity.
 const ONLINE_THRESHOLD_MS = 5 * 60 * 1000;
 const knownUserLastSeen = {};
 
@@ -5781,9 +5750,6 @@ function showContainer(containerId) {
 
 let posts = [], lastUpdateTimestamp = null, currentPostMedia = [];
 
-// 🔥 NEW: normalize API response shape → internal shape
-// Backend returns: author_username, created_at, likes_count, comments_count, media_url, media_type
-// Frontend expects: author, timestamp, likes, comments (array), media ({url,type})
 function normalizePost(post) {
     if (!post) return post;
     const created = post.created_at || post.timestamp || new Date().toISOString();
@@ -6294,7 +6260,6 @@ function handleVisibilityChange() {
     if (document.visibilityState === 'visible') { publishPresence(); if (socket) socket.emit('user-online', username); fetchOnlineUsers(); }
 }
 
-// Facebook-like grace: don't mark offline on tab close. Let heartbeat lapse.
 function handleBeforeUnload() { saveMessageCache(); }
 function handlePageHide() { saveMessageCache(); }
 
@@ -6592,9 +6557,75 @@ function throttle(func, limit) { let inThrottle; return function() { const args 
 function setupCreatePostBox() { const createPostBoxContainer = document.getElementById('create-post-box-container'); if (!createPostBoxContainer) return; const existingBox = createPostBoxContainer.querySelector('.create-post-box'); if (existingBox) existingBox.remove(); const currentUser = currentUserSession?.username; if (!currentUser) return; const userProfile = getUserProfile(currentUser); const createPostBox = document.createElement('div'); createPostBox.className = 'create-post-box'; createPostBox.onclick = openCreatePostModal; createPostBox.innerHTML = `<div class="create-post-header"><img class="create-post-avatar" src="${userProfile.avatar || `https://i.pravatar.cc/50?u=${currentUser}`}" alt="Your Avatar"><div class="create-post-input">What's on your mind?</div></div><div class="create-post-actions"><div class="create-post-action" onclick="event.stopPropagation(); openImageUpload()"><i class="fas fa-image" style="color: #45bd62;"></i> Photo</div><div class="create-post-action" onclick="event.stopPropagation(); openVideoUpload()"><i class="fas fa-video" style="color: #f5533d;"></i> Video</div><div class="create-post-action" onclick="event.stopPropagation(); openLocationShare()"><i class="fas fa-map-marker-alt" style="color: #f7b928;"></i> Location</div></div>`; createPostBoxContainer.appendChild(createPostBox); }
 function createPostsContainer() { const postsSection = document.getElementById('posts'); if (!postsSection) return; const existingMainContainer = postsSection.querySelector('.posts-main-container'); if (existingMainContainer) existingMainContainer.remove(); const mainContainer = document.createElement('div'); mainContainer.className = 'posts-main-container'; const createPostBoxContainer = document.createElement('div'); createPostBoxContainer.id = 'create-post-box-container'; createPostBoxContainer.className = 'create-post-box-container'; const postsContainer = document.createElement('div'); postsContainer.id = 'posts-container'; postsContainer.className = 'posts-container'; mainContainer.appendChild(createPostBoxContainer); mainContainer.appendChild(postsContainer); postsSection.appendChild(mainContainer); }
 
-// 🔥 FIXED: Normalize all fields, add paywall UI, fix menu for author/admin
+// 🔥 NEW: Inject Admin0 price/access UI into Create Post modal
+function injectAdminPriceSection() {
+    const currentUsername = currentUserSession?.username;
+    const modal = document.getElementById('create-post-modal');
+    if (!modal || currentUsername !== 'Admin0') return;
+    if (document.getElementById('admin-price-section')) return; // already injected
+
+    const section = document.createElement('div');
+    section.id = 'admin-price-section';
+    section.style.cssText = 'margin:12px 0;padding:12px;background:#f0f4ff;border:1px solid #d0d8ff;border-radius:8px;font-family:inherit;';
+    section.innerHTML = `
+        <div style="font-size:13px;font-weight:700;color:#1a1a2e;margin-bottom:8px;">💰 Post Access (Admin Only)</div>
+        <div style="display:flex;gap:8px;margin-bottom:8px;">
+            <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;border-radius:6px;border:2px solid #4267B2;background:#4267B2;color:white;cursor:pointer;font-size:13px;font-weight:600;">
+                <input type="radio" name="post-price-mode" value="paid" checked style="accent-color:#fff;"> 🔒 Paid
+            </label>
+            <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:8px;border-radius:6px;border:2px solid #ddd;background:white;color:#1a1a2e;cursor:pointer;font-size:13px;font-weight:600;">
+                <input type="radio" name="post-price-mode" value="free" style="accent-color:#4267B2;"> 🆓 Free
+            </label>
+        </div>
+        <div id="admin-price-input-wrap" style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:13px;font-weight:600;color:#1a1a2e;">Price (KES):</span>
+            <input type="number" id="admin-price-input" min="1" step="1" placeholder="e.g. 100" style="flex:1;padding:9px 10px;border:1px solid #ccc;border-radius:6px;font-size:14px;font-weight:600;">
+        </div>
+        <div id="admin-price-hint" style="font-size:11px;color:#65676b;margin-top:6px;">Users will see 🔒 Premium Content and pay via M-Pesa to unlock this post.</div>
+    `;
+
+    // Insert right after the textarea's container (or before media preview)
+    const contentEl = document.getElementById('post-content');
+    const previewEl = document.getElementById('post-media-preview');
+    if (previewEl && previewEl.parentNode) {
+        previewEl.parentNode.insertBefore(section, previewEl);
+    } else if (contentEl && contentEl.parentNode) {
+        contentEl.parentNode.insertBefore(section, contentEl.nextSibling);
+    } else {
+        modal.appendChild(section);
+    }
+
+    // Wire up toggle styling & show/hide price input
+    const modeRadios = section.querySelectorAll('input[name="post-price-mode"]');
+    const priceWrap = section.querySelector('#admin-price-input-wrap');
+    const hint = section.querySelector('#admin-price-hint');
+    const applyModeStyles = () => {
+        const selected = section.querySelector('input[name="post-price-mode"]:checked')?.value || 'paid';
+        modeRadios.forEach(r => {
+            const label = r.closest('label');
+            if (!label) return;
+            if (r.checked) {
+                label.style.background = '#4267B2'; label.style.color = 'white'; label.style.borderColor = '#4267B2';
+                r.style.accentColor = '#fff';
+            } else {
+                label.style.background = 'white'; label.style.color = '#1a1a2e'; label.style.borderColor = '#ddd';
+                r.style.accentColor = '#4267B2';
+            }
+        });
+        if (selected === 'paid') {
+            priceWrap.style.display = 'flex';
+            hint.textContent = 'Users will see 🔒 Premium Content and pay via M-Pesa to unlock this post.';
+        } else {
+            priceWrap.style.display = 'none';
+            hint.textContent = 'Everyone will see this post for free.';
+        }
+    };
+    modeRadios.forEach(r => r.addEventListener('change', applyModeStyles));
+    applyModeStyles();
+}
+
+// 🔥 FIXED: Normalize fields, paywall UI, admin menu
 function createPostElement(post) {
-    // Normalize — backend returns raw snake_case, frontend expects camelCase-ish
     const p = normalizePost(post);
     const postDiv = document.createElement('div'); postDiv.className = 'post-card'; postDiv.dataset.postId = p.id;
     const timeAgo = formatPostTime(p.created_at);
@@ -6616,14 +6647,12 @@ function createPostElement(post) {
         menuItems += `<button class="privacy-btn" onclick="togglePostPrivacy('${p.id}', '${visibility}')"><i class="fas fa-${visibility === 'private' ? 'globe' : 'lock'}"></i> ${privacyText}</button>`;
     }
 
-    // Auto-detect image URLs in content (for posts that just paste a URL like your imgur example)
     const imageUrlRegex = /(https?:\/\/[^\s]+\.(?:png|jpe?g|gif|webp|bmp|svg))(?:\?[^\s]*)?/gi;
     const imageMatches = isPaywalled ? [] : [...String(p.content || '').matchAll(imageUrlRegex)];
     let displayContent = p.content || '';
     imageMatches.forEach(m => { displayContent = displayContent.replace(m[0], ''); });
     displayContent = displayContent.trim();
 
-    // Paywall card (shown instead of media when locked & not purchased)
     let paywallHtml = '';
     if (isPaywalled) {
         paywallHtml = `
@@ -6636,7 +6665,6 @@ function createPostElement(post) {
         `;
     }
 
-    // Media (skip when paywalled)
     let mediaHtml = '';
     if (!isPaywalled) {
         if (mediaUrl) {
@@ -6712,28 +6740,67 @@ async function deletePost(postId) {
 
 function renderPosts() { const postsContainer = document.getElementById('posts-container'); if (!postsContainer) { createPostsContainer(); return; } let postsList = postsContainer.querySelector('.posts-list'); if (!postsList) { postsList = document.createElement('div'); postsList.className = 'posts-list'; postsContainer.appendChild(postsList); } postsList.innerHTML = ''; if (posts.length === 0) return; const sortedPosts = [...posts].sort((a, b) => new Date(b.created_at || b.timestamp || 0) - new Date(a.created_at || a.timestamp || 0)); sortedPosts.forEach(post => { postsList.appendChild(createPostElement(post)); }); if (pendingPostId) { setTimeout(() => { const targetPost = document.querySelector(`[data-post-id="${pendingPostId}"]`); if (targetPost) { targetPost.scrollIntoView({ behavior: 'smooth', block: 'center' }); targetPost.classList.add('highlighted-post'); setTimeout(() => targetPost.classList.remove('highlighted-post'), 3000); } pendingPostId = null; }, 100); } }
 
+// 🔥 FIXED: Admin0 can set price + locked; correct media fields; proper error handling
 async function createPost() {
-    const content = document.getElementById('post-content').value.trim();
+    const contentEl = document.getElementById('post-content');
+    const rawContent = contentEl ? contentEl.value.trim() : '';
     const author = currentUserSession?.username;
     if (!author) return showError('You must be logged in to create a post');
-    if (!content && currentPostMedia.length === 0) return showError('Post content cannot be empty');
+    if (!rawContent && currentPostMedia.length === 0) return showError('Post content cannot be empty');
+
+    const postData = { author_username: author, content: rawContent };
+
+    // Send correct media fields expected by backend
+    if (currentPostMedia.length > 0) {
+        postData.media_url = currentPostMedia[0].url;
+        postData.media_type = currentPostMedia[0].type;
+    }
+
+    // 🔥 Admin0 price / locked handling
+    if (author === 'Admin0') {
+        const selectedMode = document.querySelector('input[name="post-price-mode"]:checked')?.value || 'paid';
+        if (selectedMode === 'paid') {
+            const priceEl = document.getElementById('admin-price-input');
+            const priceVal = Number(priceEl?.value || 0);
+            if (!priceVal || priceVal < 1) {
+                showError('Please enter a valid price in KES (minimum 1) or select Free');
+                if (priceEl) { priceEl.focus(); priceEl.style.borderColor = '#e53e3e'; setTimeout(() => { priceEl.style.borderColor = '#ccc'; }, 2500); }
+                return;
+            }
+            postData.price = Math.round(priceVal);
+            postData.locked = true;
+        } else {
+            postData.price = 0;
+            postData.locked = false;
+        }
+    }
+
     try {
-        const postData = { author_username: author, content };
-        if (currentPostMedia.length > 0) postData.media = currentPostMedia[0];
-        const response = await fetch('/api/posts', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': localStorage.getItem('auth_token') ? `Bearer ${localStorage.getItem('auth_token')}` : '' }, body: JSON.stringify(postData) });
+        const response = await fetch('/api/posts', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': localStorage.getItem('auth_token') ? `Bearer ${localStorage.getItem('auth_token')}` : ''
+            },
+            body: JSON.stringify(postData)
+        });
         if (response.ok) {
             const newPost = normalizePost(await response.json());
             posts.unshift(newPost);
             renderPosts();
             savePostsToLocalStorage();
             closeCreatePostModal();
-            showSuccess('Post published successfully!');
+            showSuccess(newPost.locked && newPost.price > 0 ? `Paid post published! Users will pay KES ${newPost.price} to unlock.` : 'Post published successfully!');
         } else {
-            const error = await response.json();
+            const error = await response.json().catch(() => ({}));
             showError(error.error || 'Failed to create post');
-            createPostLocally(content, author);
+            // Only fall back locally on 5xx server issues, not 4xx validation/auth errors
+            if (response.status >= 500) createPostLocally(rawContent, author);
         }
-    } catch (error) { showError('Failed to create post. Saving locally.'); createPostLocally(content, author); }
+    } catch (error) {
+        showError('Failed to create post. Saving locally.');
+        createPostLocally(rawContent, author);
+    }
 }
 
 function createPostLocally(content, author) {
@@ -6763,7 +6830,6 @@ async function likePost(postId) {
 function likePostLocally(postId) { const post = posts.find(p => p.id === postId); if (!post) return; const newCount = (post.likes_count || 0) + 1; post.likes = newCount; post.likes_count = newCount; post.userLiked = true; savePostsToLocalStorage(); updatePostLikesUI(postId, newCount, true); showSuccess('Liked!'); }
 function updatePostLikesUI(postId, likesCount, userLiked) { const postElement = document.querySelector(`[data-post-id="${postId}"]`); if (postElement) { const likesElement = postElement.querySelector('.post-likes'), likeButton = postElement.querySelector('.post-action.like i'); if (likesElement) likesElement.innerHTML = `<i class="fas fa-thumbs-up"></i> ${likesCount}`; if (likeButton) likeButton.className = userLiked ? 'fas fa-thumbs-up' : 'far fa-thumbs-up'; } }
 
-// 🔥 NEW: Load comments for a post from API
 async function loadCommentsForPost(postId) {
     const commentsList = document.getElementById(`comments-list-${postId}`);
     if (!commentsList) return;
@@ -6817,7 +6883,26 @@ function handleCommentKeypress(event, postId) { if (event.key === 'Enter') { con
 function sharePost(postId) { const url = new URL(window.location.href); url.searchParams.set('post', postId); const shareUrl = url.href; navigator.clipboard.writeText(shareUrl).then(() => showSuccess('Post link copied to clipboard!')).catch(() => showError('Failed to copy post link')); }
 function addPostToFeed(post) { const normalized = normalizePost(post); const postsContainer = document.getElementById('posts-container'); if (!postsContainer) return; let postsList = postsContainer.querySelector('.posts-list'); if (!postsList) { postsList = document.createElement('div'); postsList.className = 'posts-list'; postsContainer.appendChild(postsList); } const existingPost = document.querySelector(`[data-post-id="${normalized.id}"]`); if (existingPost) return; const postElement = createPostElement(normalized); postsList.insertBefore(postElement, postsList.firstChild); }
 function generatePostId() { return 'post_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9); }
-function openCreatePostModal() { const modal = document.getElementById('create-post-modal'); if (modal) { modal.style.display = 'flex'; const currentUser = currentUserSession?.username; if (currentUser) { const userProfile = getUserProfile(currentUser); document.getElementById('post-author-avatar').src = userProfile.avatar || `https://i.pravatar.cc/50?u=${currentUser}`; document.getElementById('post-author-name').textContent = userProfile.display_name || userProfile.displayName || currentUser; } document.getElementById('post-content').value = ''; document.getElementById('post-char-count').textContent = '0'; document.getElementById('post-media-preview').innerHTML = ''; document.getElementById('submit-post-btn').disabled = true; currentPostMedia = []; } }
+
+function openCreatePostModal() {
+    const modal = document.getElementById('create-post-modal');
+    if (modal) {
+        modal.style.display = 'flex';
+        const currentUser = currentUserSession?.username;
+        if (currentUser) {
+            const userProfile = getUserProfile(currentUser);
+            document.getElementById('post-author-avatar').src = userProfile.avatar || `https://i.pravatar.cc/50?u=${currentUser}`;
+            document.getElementById('post-author-name').textContent = userProfile.display_name || userProfile.displayName || currentUser;
+        }
+        document.getElementById('post-content').value = '';
+        document.getElementById('post-char-count').textContent = '0';
+        document.getElementById('post-media-preview').innerHTML = '';
+        document.getElementById('submit-post-btn').disabled = true;
+        currentPostMedia = [];
+        // 🔥 Inject Admin0 price UI
+        injectAdminPriceSection();
+    }
+}
 function closeCreatePostModal() { const modal = document.getElementById('create-post-modal'); if (modal) modal.style.display = 'none'; }
 function setupPostInputHandlers() { const postContent = document.getElementById('post-content'); if (postContent) postContent.addEventListener('input', function() { const charCount = this.value.length; document.getElementById('post-char-count').textContent = charCount; const submitBtn = document.getElementById('submit-post-btn'); if (submitBtn) submitBtn.disabled = charCount === 0 && currentPostMedia.length === 0; }); const modal = document.getElementById('create-post-modal'); if (modal) modal.addEventListener('click', function(e) { if (e.target === modal) closeCreatePostModal(); }); }
 function openImageUpload() { const imageUrl = prompt('Enter image URL (for demo purposes):'); if (imageUrl) addMediaToPost('image', imageUrl); }
@@ -6826,7 +6911,6 @@ function openLocationShare() { alert('Location sharing would be implemented here
 function addMediaToPost(type, url) { currentPostMedia = [{ type, url }]; const previewContainer = document.getElementById('post-media-preview'); if (previewContainer) { previewContainer.innerHTML = `<div class="media-preview-item">${type === 'image' ? `<img src="${url}" alt="Preview">` : `<video controls><source src="${url}" type="video/mp4"></video>`}<button class="remove-media" onclick="removeMedia()">×</button></div>`; } const submitBtn = document.getElementById('submit-post-btn'); if (submitBtn) submitBtn.disabled = false; }
 function removeMedia() { currentPostMedia = []; const previewContainer = document.getElementById('post-media-preview'); if (previewContainer) previewContainer.innerHTML = ''; const content = document.getElementById('post-content').value.trim(); const submitBtn = document.getElementById('submit-post-btn'); if (submitBtn && !content) submitBtn.disabled = true; }
 
-// 🔥 FIXED: handle invalid dates gracefully
 function formatPostTime(timestamp) {
     if (!timestamp) return 'Just now';
     const postTime = new Date(timestamp);
@@ -6844,16 +6928,18 @@ function formatPostTime(timestamp) {
 function getUserProfile(username) { if (profileCache[username]) return profileCache[username]; const profiles = JSON.parse(localStorage.getItem('userProfiles')) || {}; if (profiles[username]) return profiles[username]; return { username, display_name: username, displayName: username, avatar: `https://i.pravatar.cc/50?u=${username}` }; }
 
 // ============================================================
-// ===== PURCHASE FLOW (for paid posts) =====
+// ===== PURCHASE FLOW (amount + phone + email + STK push) =====
 // ============================================================
 let activePurchase = null;
 
 function openPurchaseModal(postId, price) {
-    // Remove any existing modal
     document.querySelectorAll('.purchase-modal-overlay').forEach(el => el.remove());
-
     const post = posts.find(p => p.id === postId);
     const titlePreview = post ? String(post.content || '').substring(0, 60) : 'Premium content';
+    const username = currentUserSession?.username || '';
+    const defaultEmail = currentUserSession?.email || `${username}@gmail.com`;
+    const lastPhone = localStorage.getItem('lastMpesaPhone') || '';
+    const lastEmail = localStorage.getItem('lastMpesaEmail') || defaultEmail;
 
     const overlay = document.createElement('div');
     overlay.className = 'purchase-modal-overlay';
@@ -6870,8 +6956,10 @@ function openPurchaseModal(postId, price) {
                 <div style="font-size:28px;font-weight:700;color:#4267B2;">KES ${price}</div>
             </div>
             <label style="display:block;font-size:13px;font-weight:600;color:#1a1a2e;margin-bottom:6px;">M-Pesa Phone Number</label>
-            <input type="tel" id="purchase-phone-input" placeholder="e.g. 0712345678" style="width:100%;padding:12px;border:2px solid #ddd;border-radius:8px;font-size:15px;box-sizing:border-box;margin-bottom:8px;" />
-            <div style="font-size:11px;color:#65676b;margin-bottom:16px;">You will receive a PIN prompt on this number. Enter your M-Pesa PIN to confirm.</div>
+            <input type="tel" id="purchase-phone-input" placeholder="e.g. 0712345678" value="${escapeHtml(lastPhone)}" style="width:100%;padding:12px;border:2px solid #ddd;border-radius:8px;font-size:15px;box-sizing:border-box;margin-bottom:10px;" />
+            <label style="display:block;font-size:13px;font-weight:600;color:#1a1a2e;margin-bottom:6px;">Email (for receipt)</label>
+            <input type="email" id="purchase-email-input" placeholder="you@example.com" value="${escapeHtml(lastEmail)}" style="width:100%;padding:12px;border:2px solid #ddd;border-radius:8px;font-size:15px;box-sizing:border-box;margin-bottom:8px;" />
+            <div style="font-size:11px;color:#65676b;margin-bottom:16px;">You will receive an M-Pesa PIN prompt on your phone. Enter your M-Pesa PIN to pay <strong>KES ${price}</strong>.</div>
             <div id="purchase-status-msg" style="display:none;padding:10px;border-radius:8px;margin-bottom:12px;font-size:13px;text-align:center;white-space:pre-line;"></div>
             <div style="display:flex;gap:8px;">
                 <button onclick="closePurchaseModal()" style="flex:1;padding:12px;border:1px solid #ddd;background:white;border-radius:8px;cursor:pointer;font-weight:600;color:#65676b;font-family:inherit;">Cancel</button>
@@ -6881,9 +6969,8 @@ function openPurchaseModal(postId, price) {
     `;
     document.body.appendChild(overlay);
     overlay.addEventListener('click', function(e) { if (e.target === overlay) closePurchaseModal(); });
-    const lastPhone = localStorage.getItem('lastMpesaPhone') || '';
     const phoneInput = document.getElementById('purchase-phone-input');
-    if (phoneInput) { phoneInput.value = lastPhone; phoneInput.focus(); }
+    if (phoneInput) phoneInput.focus();
 }
 
 function closePurchaseModal() {
@@ -6893,22 +6980,35 @@ function closePurchaseModal() {
 
 async function submitPurchase(postId, price) {
     const phoneInput = document.getElementById('purchase-phone-input');
+    const emailInput = document.getElementById('purchase-email-input');
     const submitBtn = document.getElementById('purchase-submit-btn');
     const phone = phoneInput?.value?.trim();
+    const email = emailInput?.value?.trim();
+
     if (!phone) { showPurchaseStatus('Please enter your M-Pesa phone number', 'error'); return; }
     const digits = phone.replace(/\D/g, '');
     if (digits.length < 9) { showPurchaseStatus('Enter a valid Kenyan phone (e.g. 0712345678)', 'error'); return; }
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showPurchaseStatus('Please enter a valid email address', 'error'); return; }
+
     const username = currentUserSession?.username;
     if (!username) { showPurchaseStatus('You must be logged in', 'error'); return; }
-    const email = currentUserSession?.email || `${username}@messagemate.app`;
+
     localStorage.setItem('lastMpesaPhone', phone);
+    localStorage.setItem('lastMpesaEmail', email);
+
     if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Sending STK push...'; submitBtn.style.opacity = '0.6'; }
     showPurchaseStatus('📱 Sending payment request to your phone...', 'info');
+
     try {
         const response = await fetch('/api/purchase/initiate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ item_id: postId, buyer_username: username, buyer_email: email, buyer_phone: phone })
+            body: JSON.stringify({
+                item_id: postId,
+                buyer_username: username,
+                buyer_email: email,
+                buyer_phone: phone
+            })
         });
         const data = await response.json();
         if (!response.ok || !data.success) {
@@ -6921,7 +7021,7 @@ async function submitPurchase(postId, price) {
         }
         activePurchase = { reference: data.reference, postId, price };
         if (submitBtn) { submitBtn.textContent = 'Waiting for PIN...'; }
-        showPurchaseStatus(`📱 Check your phone (${data.phone}) and enter your M-Pesa PIN.\nRef: ${data.reference.substring(0, 24)}...`, 'info');
+        showPurchaseStatus(`📱 Check your phone (${data.phone}) and enter your M-Pesa PIN to pay KES ${price}.\nRef: ${data.reference.substring(0, 24)}...`, 'info');
         pollPurchaseStatus(data.reference, postId);
     } catch (err) {
         if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = `Pay KES ${price}`; submitBtn.style.opacity = '1'; }
@@ -6940,13 +7040,13 @@ function showPurchaseStatus(message, type) {
 }
 
 async function pollPurchaseStatus(reference, postId) {
-    const maxAttempts = 40; // 40 * 3s = 120s
+    const maxAttempts = 40;
     let attempts = 0;
     const poll = async () => {
         attempts++;
         if (!activePurchase || activePurchase.reference !== reference) return;
         if (attempts > maxAttempts) {
-            showPurchaseStatus('⏱️ Payment timed out. Check your M-Pesa messages. If you paid, tap "Verify" or refresh.', 'error');
+            showPurchaseStatus('⏱️ Payment timed out. Check your M-Pesa messages. If you paid, refresh the page.', 'error');
             const submitBtn = document.getElementById('purchase-submit-btn');
             if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Retry'; submitBtn.style.opacity = '1'; }
             return;
@@ -7018,6 +7118,6 @@ const currentUserForInit = currentUserSession?.username;
 if (currentUserForInit) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); publishPresence(); }
 document.addEventListener('click', function (e) { if (e.target.tagName === 'IMG' && e.target.closest('.message')) openZoom(e.target.src); });
 // --- END OF JAVASCRIPT CODE ---
-</script>
+    </script>
 </body>
 </html>
