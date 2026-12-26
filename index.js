@@ -1,13 +1,15 @@
 // ============================================================
-// VERSION 2026-12-25-FIX-V9
-// Restored ALL V7 routes missing from V8:
-//   - GET /api/user/profile (auth)
-//   - POST/PUT /api/user/profile (auth)
-//   - DELETE /api/posts/:postId
-//   - PATCH /api/posts/:postId/visibility
-//   - GET /api/posts/:postId/comments
-//   - GET /api/posts/updates
-// Verify: GET /api/__version
+// VERSION 2026-12-26-FIX-V10
+// Fixes:
+//   - Private posts filtered from public feed + polling endpoint
+//   - /api/posts/updates now uses same serializer as /api/posts
+//     (no raw media_url/content leak, preserves hasAccess + userLiked)
+//   - Locked/premium media served through /api/posts/:postId/media
+//     (purchase-checked proxy; direct media URLs are not returned)
+//   - Media URL embedded in premium post content is extracted & hidden
+//   - movie_title support (public title, locked media)
+//   - Resilient post insert (auto-drops unknown columns)
+//   - Purchase success broadcast also sent to private:<buyer>
 // ============================================================
 
 const express = require('express');
@@ -33,7 +35,14 @@ const PAYSTACK_PUBLIC_KEY = 'pk_live_86336f1fa39120d1edef1e3df0baca3224b14f3b';
 const PAYSTACK_WEBHOOK_SECRET = 'whsec_6c0464f0364fa7edbbe02cd2e8a33decf3e90659b46ae81f72f0a42652d032ca';
 const PAYSTACK_BASE_URL = 'https://api.paystack.co';
 
-function formatKenyanPhone(phone) { if (!phone) return null; const digits = String(phone).replace(/\D/g, ''); if (digits.startsWith('254') && digits.length === 12) return '+' + digits; if (digits.startsWith('0') && digits.length === 10) return '+254' + digits.substring(1); if (digits.length === 9) return '+254' + digits; return '+' + digits; }
+function formatKenyanPhone(phone) {
+  if (!phone) return null;
+  const digits = String(phone).replace(/\D/g, '');
+  if (digits.startsWith('254') && digits.length === 12) return '+' + digits;
+  if (digits.startsWith('0') && digits.length === 10) return '+254' + digits.substring(1);
+  if (digits.length === 9) return '+254' + digits;
+  return '+' + digits;
+}
 function kesToCents(amountKES) { return Math.round(Number(amountKES) * 100); }
 
 const paystackTransactions = new Map();
@@ -53,11 +62,12 @@ async function broadcastMessage(topic, event, payload, isPrivate = false) {
   try {
     await axios.post(`${SUPABASE_URL}/realtime/v1/api/broadcast`, { messages: [{ topic, event, payload, private: isPrivate }] }, { headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` }, timeout: 5000 });
   } catch (nativeError) {
-    try { await axios.post(`${SUPABASE_URL}/rest/v1/rpc/broadcast`, { topic, event, payload, private: isPrivate }, { headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_SERVICE_ROLE_KEY, 'Authorization': `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` }, timeout: 5000 }); } catch (error) { console.error('Broadcast fallback error:', error.message); }
+    try {
+      await axios.post(`${SUPABASE_URL}/rest/v1/rpc/broadcast`, { topic, event, payload, private: isPrivate }, { headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_SERVICE_ROLE_KEY, 'Authorization': `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` }, timeout: 5000 });
+    } catch (error) { console.error('Broadcast fallback error:', error.message); }
   }
 }
 
-// Facebook-like grace: user stays online 5 min after last heartbeat
 const onlineStatusTimeout = 5 * 60 * 1000;
 const PERMANENT_ONLINE_USERS = ['AI', 'Bot'];
 
@@ -119,37 +129,28 @@ const oauthConfig = {
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-jwt-key-change-this-in-production';
 
-// ===== MIDDLEWARE =====
 app.use(cors({ origin: '*', methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'Accept'], credentials: false, maxAge: 86400 }));
 app.use(express.json({ limit: '1mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use((req, res, next) => { if (req.method === 'GET') { res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate'); res.setHeader('Pragma', 'no-cache'); res.setHeader('Expires', '0'); } next(); });
 app.use(express.static('public'));
 
-// ===== VERSION =====
 app.get('/api/__version', (req, res) => {
   let routes = [];
   try { app._router.stack.forEach(layer => { if (layer.route) { const methods = Object.keys(layer.route.methods).join(',').toUpperCase(); routes.push(`${methods} ${layer.route.path}`); } }); } catch (e) {}
   res.json({
-    __version: "2026-12-25-FIX-V9",
+    __version: "2026-12-26-FIX-V10",
     deployed_at: new Date().toISOString(),
     total_routes: routes.length,
-    has_get_user_profile_auth: routes.some(r => r === 'GET /api/user/profile'),
-    has_post_user_profile: routes.some(r => r === 'POST /api/user/profile'),
-    has_delete_post: routes.some(r => r === 'DELETE /api/posts/:postId'),
-    has_visibility_patch: routes.some(r => r === 'PATCH /api/posts/:postId/visibility'),
-    has_comments_get: routes.some(r => r === 'GET /api/posts/:postId/comments'),
-    has_purchase_initiate: routes.some(r => r.includes('/api/purchase/initiate')),
-    has_paystack_webhook: routes.some(r => r.includes('/api/paystack/webhook')),
-    presence_timeout_minutes: Math.round(onlineStatusTimeout / 60000),
-    only_admin_can_post_paid: true,
+    has_media_proxy: routes.some(r => r.includes('/api/posts/:postId/media')),
+    has_updates_secured: true,
+    has_movie_title: true,
     sample_routes: routes.slice(0, 60)
   });
 });
 
-app.get('/api/auth-test', (req, res) => res.json({ message: "OK", __version: "2026-12-25-FIX-V9", timestamp: new Date().toISOString() }));
+app.get('/api/auth-test', (req, res) => res.json({ message: "OK", __version: "2026-12-26-FIX-V10", timestamp: new Date().toISOString() }));
 
-// ===== DEBUG =====
 app.get('/api/debug/online/:username', async (req, res) => {
   try {
     const { username } = req.params;
@@ -189,6 +190,139 @@ function getVerifiedUsernameFromHeader(req) {
   } catch (e) { return null; }
 }
 
+// ===== POST MEDIA / SERIALIZATION HELPERS =====
+const MEDIA_IMAGE_RE = /https?:\/\/[^\s"'<>]+\.(?:png|jpe?g|gif|webp|bmp|svg)(?:\?[^\s"'<>]*)?/i;
+const MEDIA_VIDEO_RE = /https?:\/\/[^\s"'<>]+\.(?:mp4|webm|mov|m4v|ogg)(?:\?[^\s"'<>]*)?/i;
+const ANY_URL_RE = /https?:\/\/[^\s"'<>]+/gi;
+
+function extractMediaFromPost(post) {
+  if (!post) return { url: null, type: null };
+  if (post.media_url) {
+    const url = String(post.media_url);
+    const type = post.media_type || (MEDIA_VIDEO_RE.test(url) ? 'video' : 'image');
+    return { url, type };
+  }
+  const content = String(post.content || '');
+  const vm = content.match(MEDIA_VIDEO_RE);
+  if (vm) return { url: vm[0], type: 'video' };
+  const im = content.match(MEDIA_IMAGE_RE);
+  if (im) return { url: im[0], type: 'image' };
+  return { url: null, type: null };
+}
+
+function getRequesterFromReq(req) {
+  const fromHeader = getVerifiedUsernameFromHeader(req);
+  if (fromHeader) return fromHeader;
+  if (req.query && req.query.token) {
+    const decoded = verifyTokenSimple(String(req.query.token));
+    if (decoded && decoded.username) return decoded.username;
+  }
+  return null;
+}
+
+async function serializePostsForRequester(posts, requester) {
+  if (!Array.isArray(posts)) return [];
+  const isAdmin = requester === 'Admin0';
+  const purchasedIds = requester ? await getUserPurchaseItemIds(requester) : new Set();
+
+  let likedIds = new Set();
+  if (requester && posts.length > 0) {
+    try {
+      const postIds = posts.map(p => p.id);
+      const { data: likes } = await supabase.from('post_likes').select('post_id').eq('username', requester).in('post_id', postIds);
+      if (likes) likedIds = new Set(likes.map(l => l.post_id));
+    } catch (e) {}
+  }
+
+  return posts
+    .filter(post => {
+      const vis = post.visibility || 'public';
+      if (vis !== 'private') return true;
+      if (!requester) return false;
+      return isAdmin || post.author_username === requester;
+    })
+    .map(post => {
+      const price = Number(post.price || 0);
+      const locked = !!post.locked;
+      const isAuthor = !!requester && post.author_username === requester;
+      const hasAccess = !locked || price <= 0 || isAuthor || isAdmin || purchasedIds.has(post.id);
+      const mediaInfo = extractMediaFromPost(post);
+      const hasMedia = !!(mediaInfo.url || post.media_url);
+
+      const base = {
+        ...post,
+        price,
+        locked,
+        visibility: post.visibility || 'public',
+        likes_count: Number(post.likes_count || 0),
+        comments_count: Number(post.comments_count || 0),
+        userLiked: likedIds.has(post.id),
+        movie_title: post.movie_title || '',
+        has_media: hasMedia,
+        hasAccess
+      };
+
+      if (!hasAccess) {
+        let preview = post.content ? String(post.content) : '';
+        preview = preview.replace(ANY_URL_RE, '[🔒 link hidden]').trim();
+        if (preview.length > 120) preview = preview.substring(0, 120) + '…';
+        return {
+          ...base,
+          content: preview,
+          media_url: null,
+          media_type: mediaInfo.type || post.media_type || null,
+          media: null,
+          media_proxy_url: hasMedia ? `/api/posts/${post.id}/media` : null,
+          is_preview: true,
+          _preview_hint: `Purchase for ${price} KES to unlock full content`
+        };
+      }
+
+      const isPremium = locked && price > 0;
+      if (isPremium) {
+        let content = post.content ? String(post.content) : '';
+        content = content.replace(ANY_URL_RE, '').replace(/\s{2,}/g, ' ').trim();
+        return {
+          ...base,
+          content,
+          media_url: null,
+          media_type: mediaInfo.type || post.media_type || null,
+          media: null,
+          media_proxy_url: hasMedia ? `/api/posts/${post.id}/media` : null,
+          is_preview: false
+        };
+      }
+
+      const mediaUrl = post.media_url || null;
+      return {
+        ...base,
+        content: post.content,
+        media_url: mediaUrl,
+        media_type: post.media_type || null,
+        media: mediaUrl ? { url: mediaUrl, type: post.media_type || mediaInfo.type || 'image' } : null,
+        media_proxy_url: null,
+        is_preview: false
+      };
+    });
+}
+
+async function insertPostResilient(postData) {
+  let data = { ...postData };
+  for (let i = 0; i < 6; i++) {
+    const { data: inserted, error } = await supabase.from('posts').insert([data]).select();
+    if (!error) return { post: inserted && inserted[0], error: null };
+    const msg = error.message || '';
+    const match = msg.match(/Could not find the '([^']+)' column/i) || msg.match(/column\s+["']?([a-zA-Z0-9_]+)["']?\s+.*does not exist/i);
+    if (match && Object.prototype.hasOwnProperty.call(data, match[1])) {
+      console.warn(`[POSTS] Dropping unknown column "${match[1]}" and retrying insert`);
+      delete data[match[1]];
+      continue;
+    }
+    return { post: null, error };
+  }
+  return { post: null, error: new Error('Failed to insert post after fallbacks') };
+}
+
 // ===== PURCHASE ROUTES =====
 app.post('/api/purchase/initiate', async (req, res) => {
   try {
@@ -208,7 +342,7 @@ app.post('/api/purchase/initiate', async (req, res) => {
     if (await hasPurchaseAccess(buyer_username, item_id)) return res.status(409).json({ success: false, error: 'You already own this item', already_owned: true });
     const amountInCents = kesToCents(price);
     const reference = `PURCHASE-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-    const itemTitle = item.content ? item.content.substring(0, 100) : '';
+    const itemTitle = item.movie_title || (item.content ? item.content.substring(0, 100) : '');
     const payload = { email: buyer_email, amount: amountInCents, currency: 'KES', reference, mobile_money: { phone: formattedPhone, provider: 'mpesa' }, metadata: { purchase: true, item_id, item_type: 'post', item_title: itemTitle, buyer_username, author_username: item.author_username } };
     console.log(`[PURCHASE] Initiate: ${buyer_username} buying ${item_id} (KES ${price}) for ${formattedPhone}`);
     const paystackRes = await axios.post(`${PAYSTACK_BASE_URL}/charge`, payload, { headers: { Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`, 'Content-Type': 'application/json' }, timeout: 15000 });
@@ -229,8 +363,16 @@ app.get('/api/purchase/status/:reference', async (req, res) => {
       try {
         const verify = await axios.get(`${PAYSTACK_BASE_URL}/transaction/verify/${encodeURIComponent(reference)}`, { headers: { Authorization: `Bearer ${PAYSTACK_SECRET_KEY}` }, timeout: 15000 });
         const v = verify.data.data;
-        if (v.status === 'success') { purchase.status = 'success'; purchase.paid_at = v.paid_at || new Date().toISOString(); purchase.paystack_data = v; purchases.set(reference, purchase); try { await supabaseAdmin.from('purchases').update({ status: 'success', paid_at: purchase.paid_at, paystack_data: v }).eq('reference', reference); } catch (e) {} }
-        else if (v.status === 'failed') { purchase.status = 'failed'; purchase.failed_at = new Date().toISOString(); purchase.failure_reason = v.gateway_response || 'unknown'; purchases.set(reference, purchase); try { await supabaseAdmin.from('purchases').update({ status: 'failed', failed_at: purchase.failed_at, failure_reason: purchase.failure_reason }).eq('reference', reference); } catch (e) {} }
+        if (v.status === 'success') {
+          purchase.status = 'success'; purchase.paid_at = v.paid_at || new Date().toISOString(); purchase.paystack_data = v; purchases.set(reference, purchase);
+          try { await supabaseAdmin.from('purchases').update({ status: 'success', paid_at: purchase.paid_at, paystack_data: v }).eq('reference', reference); } catch (e) {}
+          const payload = { reference: purchase.reference, item_id: purchase.item_id, item_title: purchase.item_title, amountKES: purchase.amountKES, paid_at: purchase.paid_at };
+          try { await broadcastMessage(`purchases:${purchase.buyer_username}`, 'purchase_success', payload); } catch (e) {}
+          try { await broadcastMessage(`private:${purchase.buyer_username}`, 'purchase_success', payload); } catch (e) {}
+        } else if (v.status === 'failed') {
+          purchase.status = 'failed'; purchase.failed_at = new Date().toISOString(); purchase.failure_reason = v.gateway_response || 'unknown'; purchases.set(reference, purchase);
+          try { await supabaseAdmin.from('purchases').update({ status: 'failed', failed_at: purchase.failed_at, failure_reason: purchase.failure_reason }).eq('reference', reference); } catch (e) {}
+        }
       } catch (verifyErr) {}
     }
     res.json({ success: true, purchase });
@@ -336,7 +478,9 @@ app.post('/api/paystack/webhook', async (req, res) => {
       if (storedPurchase) {
         storedPurchase.status = 'success'; storedPurchase.paid_at = data.paid_at || new Date().toISOString(); storedPurchase.paystack_data = data;
         console.log(`[PURCHASE] ✅ Paid: ${reference} — buyer=${storedPurchase.buyer_username} item=${storedPurchase.item_id} KES ${storedPurchase.amountKES}`);
-        try { await broadcastMessage(`purchases:${storedPurchase.buyer_username}`, 'purchase_success', { reference: storedPurchase.reference, item_id: storedPurchase.item_id, item_title: storedPurchase.item_title, amountKES: storedPurchase.amountKES, paid_at: storedPurchase.paid_at }); } catch (e) {}
+        const payload = { reference: storedPurchase.reference, item_id: storedPurchase.item_id, item_title: storedPurchase.item_title, amountKES: storedPurchase.amountKES, paid_at: storedPurchase.paid_at };
+        try { await broadcastMessage(`purchases:${storedPurchase.buyer_username}`, 'purchase_success', payload); } catch (e) {}
+        try { await broadcastMessage(`private:${storedPurchase.buyer_username}`, 'purchase_success', payload); } catch (e) {}
       }
       try { await supabaseAdmin.from('purchases').update({ status: 'success', paid_at: data.paid_at || new Date().toISOString(), paystack_data: data }).eq('reference', reference); } catch (e) {}
       console.log(`💰 Payment confirmed via ${channel}: ${email} — KES ${data.amount / 100}`);
@@ -455,8 +599,7 @@ async function handleOAuthCallback(provider, code) {
 app.get('/api/auth/google/callback', async (req, res) => { try { const { code, error: oe } = req.query; if (oe) throw new Error(oe); const r = await handleOAuthCallback('google', code); res.redirect(`/?token=${r.token}&username=${r.user.username}&provider=google`); } catch (e) { res.redirect(`/?error=Google+auth+failed`); } });
 app.get('/api/auth/facebook/callback', async (req, res) => { try { const { code, error: oe } = req.query; if (oe) throw new Error(oe); const r = await handleOAuthCallback('facebook', code); res.redirect(`/?token=${r.token}&username=${r.user.username}&provider=facebook`); } catch (e) { res.redirect(`/?error=Facebook+auth+failed`); } });
 
-// ===== 🔥 RESTORED: USER PROFILE (authenticated GET/POST/PUT) =====
-
+// ===== USER PROFILE =====
 app.get('/api/user/profile', verifyToken, async (req, res) => {
   try {
     const username = req.user.username;
@@ -521,7 +664,6 @@ async function updateProfileHandler(req, res) {
 app.post('/api/user/profile', verifyToken, async (req, res) => { await updateProfileHandler(req, res); });
 app.put('/api/user/profile', verifyToken, async (req, res) => { await updateProfileHandler(req, res); });
 
-// Public profile lookup
 app.get('/api/user/profile/:username', async (req, res) => {
   try {
     const { username } = req.params;
@@ -617,42 +759,32 @@ app.post('/api/admin/block/:username', verifyToken, async (req, res) => { try { 
 
 app.post('/api/admin/clear-all-messages', verifyToken, async (req, res) => { try { if (req.user.username !== 'Admin0') return res.status(403).json({ success: false, error: 'Only Admin0' }); await supabase.from('chatter').delete().neq('id', 0); await broadcastMessage('chat:global', 'clear_all_messages', { message: 'Cleared by Admin0' }); res.json({ success: true }); } catch (e) { res.status(500).json({ success: false, error: e.message }); } });
 
-// ===== POSTS (with DELETE, PATCH visibility, GET comments, GET updates all restored) =====
+// ===== POSTS (secured) =====
 
 app.get('/api/posts', async (req, res) => {
   try {
-    const requester = req.query.username || null;
+    const requester = getRequesterFromReq(req);
     const { data: posts, error } = await supabase.from('posts').select('*').order('created_at', { ascending: false });
     if (error) return res.status(500).json({ error: error.message });
-    if (!posts) return res.json([]);
-    const userPurchasedItemIds = requester ? await getUserPurchaseItemIds(requester) : new Set();
-    const result = posts.map(post => {
-      const price = Number(post.price || 0), locked = !!post.locked;
-      const isAuthor = requester && post.author_username === requester;
-      const hasAccess = !locked || isAuthor || price <= 0 || userPurchasedItemIds.has(post.id);
-      const media = post.media_url ? { url: post.media_url, type: post.media_type || 'image' } : null;
-      if (!hasAccess) {
-        return { ...post, content: post.content ? `${String(post.content).substring(0, 80)}${String(post.content).length > 80 ? '…' : ''}` : '', media_url: null, media_type: null, media: null, locked: true, price, hasAccess: false, is_preview: true, _preview_hint: `Purchase for ${price} KES to unlock full content` };
-      }
-      return { ...post, media, locked, price, hasAccess: true };
-    });
+    const result = await serializePostsForRequester(posts || [], requester);
     res.json(result);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// 🔥 RESTORED: Post updates polling endpoint
+// Secure polling endpoint: same visibility + paywall rules as /api/posts
 app.get('/api/posts/updates', async (req, res) => {
   try {
+    const requester = getRequesterFromReq(req);
     const lastUpdate = req.query.lastUpdate;
     let query = supabase.from('posts').select('*').order('updated_at', { ascending: false });
     if (lastUpdate) query = query.gte('updated_at', lastUpdate);
     const { data: posts, error } = await query;
     if (error) return res.json({ success: true, posts: [], timestamp: new Date().toISOString() });
-    res.json({ success: true, posts: posts || [], timestamp: new Date().toISOString() });
+    const serialized = await serializePostsForRequester(posts || [], requester);
+    res.json({ success: true, posts: serialized, timestamp: new Date().toISOString() });
   } catch (e) { res.json({ success: true, posts: [], timestamp: new Date().toISOString() }); }
 });
 
-// 🔥 RESTORED: GET comments for a post
 app.get('/api/posts/:postId/comments', async (req, res) => {
   try {
     const { postId } = req.params;
@@ -662,44 +794,90 @@ app.get('/api/posts/:postId/comments', async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// Protected premium media proxy
+app.get('/api/posts/:postId/media', async (req, res) => {
+  try {
+    const { postId } = req.params;
+    const requester = getRequesterFromReq(req);
+    const { data: posts, error } = await supabase.from('posts').select('*').eq('id', postId).limit(1);
+    if (error || !posts || posts.length === 0) return res.status(404).json({ success: false, error: 'Post not found' });
+    const post = posts[0];
+    const price = Number(post.price || 0);
+    const locked = !!post.locked;
+    const isPremium = locked && price > 0;
+
+    let allowed = !isPremium || (requester && (requester === post.author_username || requester === 'Admin0'));
+    if (!allowed && requester) allowed = await hasPurchaseAccess(requester, postId);
+    if (!allowed) return res.status(403).json({ success: false, error: 'Purchase required to view this media' });
+
+    const media = extractMediaFromPost(post);
+    if (!media.url) return res.status(404).json({ success: false, error: 'No media found' });
+
+    const headers = {};
+    if (req.headers.range) headers.Range = req.headers.range;
+
+    const upstream = await axios.get(media.url, { responseType: 'stream', timeout: 20000, headers, validateStatus: () => true, maxRedirects: 5 });
+    if (upstream.status >= 400) {
+      try { upstream.data.resume(); } catch (e) {}
+      return res.status(upstream.status).json({ success: false, error: 'Media upstream error' });
+    }
+
+    res.status(upstream.status || 200);
+    ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified'].forEach(h => {
+      if (upstream.headers && upstream.headers[h]) res.setHeader(h, upstream.headers[h]);
+    });
+    if (!upstream.headers['content-type']) res.setHeader('Content-Type', media.type === 'video' ? 'video/mp4' : 'image/jpeg');
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    upstream.data.pipe(res);
+  } catch (e) {
+    res.status(502).json({ success: false, error: 'Failed to load media' });
+  }
+});
+
 app.post('/api/posts', async (req, res) => {
   try {
-    const { author_username, content, media_url, media_type, price, locked } = req.body;
+    const { author_username, content, media_url, media_type, price, locked, movie_title } = req.body;
     if (!author_username || !content) return res.status(400).json({ error: "Required: author_username and content" });
     const verifiedUsername = getVerifiedUsernameFromHeader(req);
     if (verifiedUsername && verifiedUsername.toLowerCase() !== String(author_username).toLowerCase()) return res.status(403).json({ success: false, error: "Authorization mismatch" });
     const effectiveUsername = verifiedUsername || author_username;
     const isVerifiedAdmin = verifiedUsername === 'Admin0';
     const requestedPrice = Number(price) || 0, requestedLocked = !!locked;
+
     if ((requestedPrice > 0 || requestedLocked) && !isVerifiedAdmin) {
       console.warn(`[POSTS] Rejected paid-post attempt from non-admin "${effectiveUsername}"`);
       return res.status(403).json({ success: false, error: "Only Admin0 can create paid or locked posts. Free posts are allowed for all users.", is_admin: false });
     }
+
     const postData = { author_username: effectiveUsername, content, media_url: media_url || null, media_type: media_type || null, likes_count: 0, comments_count: 0, visibility: 'public' };
+
     if (isVerifiedAdmin) {
       if (price !== undefined && price !== null) postData.price = Math.max(0, requestedPrice);
       if (locked !== undefined) postData.locked = requestedLocked;
       if (postData.price > 0 && postData.locked === undefined) postData.locked = true;
+      if (movie_title !== undefined && movie_title !== null) {
+        const mt = String(movie_title).trim();
+        if (mt) postData.movie_title = mt.substring(0, 150);
+      }
+      // Extract media URL embedded in content for premium posts
+      if (postData.locked && postData.price > 0 && !postData.media_url) {
+        const extracted = extractMediaFromPost({ content });
+        if (extracted.url) { postData.media_url = extracted.url; postData.media_type = extracted.type; }
+      }
     } else {
       postData.price = 0;
       postData.locked = false;
     }
-    console.log(`[POSTS] Creating post by "${effectiveUsername}"${isVerifiedAdmin ? ' (Admin0)' : ''} — price=${postData.price} locked=${postData.locked}`);
-    const { data: post, error } = await supabase.from('posts').insert([postData]).select();
-    if (error) {
-      if (/column.*does not exist/i.test(error.message || '') || /unknown column/i.test(error.message || '')) {
-        const fallbackData = { author_username: effectiveUsername, content, media_url: media_url || null, media_type: media_type || null, likes_count: 0, comments_count: 0, visibility: 'public' };
-        const { data: retryPost, error: retryError } = await supabase.from('posts').insert([fallbackData]).select();
-        if (retryError) return res.status(500).json({ error: retryError.message });
-        return res.status(201).json({ ...retryPost[0], media: retryPost[0].media_url ? { url: retryPost[0].media_url, type: retryPost[0].media_type || 'image' } : null, price: 0, locked: false, hasAccess: true });
-      }
-      return res.status(500).json({ error: error.message });
-    }
-    res.status(201).json({ ...post[0], media: post[0].media_url ? { url: post[0].media_url, type: post[0].media_type || 'image' } : null });
+
+    console.log(`[POSTS] Creating post by "${effectiveUsername}"${isVerifiedAdmin ? ' (Admin0)' : ''} — price=${postData.price} locked=${postData.locked} movie_title=${postData.movie_title || ''}`);
+    const { post: createdPost, error } = await insertPostResilient(postData);
+    if (error || !createdPost) return res.status(500).json({ error: error ? error.message : 'Failed to create post' });
+
+    const serialized = await serializePostsForRequester([createdPost], effectiveUsername);
+    res.status(201).json(serialized[0]);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// 🔥 RESTORED: DELETE post (author OR Admin0)
 app.delete('/api/posts/:postId', verifyToken, async (req, res) => {
   try {
     const { postId } = req.params;
@@ -718,7 +896,6 @@ app.delete('/api/posts/:postId', verifyToken, async (req, res) => {
   } catch (e) { res.status(500).json({ success: false, error: e.message }); }
 });
 
-// 🔥 RESTORED: PATCH visibility
 app.patch('/api/posts/:postId/visibility', verifyToken, async (req, res) => {
   try {
     const { postId } = req.params;
@@ -763,8 +940,8 @@ app.post('/api/posts/:postId/like', async (req, res) => {
 
 // ===== STATIC / HEALTH =====
 app.get('/test-supabase', async (req, res) => { try { const { data } = await supabase.from('chatter').select('*').limit(5).order('created_at', { ascending: false }); res.json({ success: true, recentMessages: data }); } catch (e) { res.status(500).json({ error: e.message }); } });
-app.get('/health', (req, res) => res.json({ status: 'ok', __version: "2026-12-25-FIX-V9" }));
-app.get('/uptime', (req, res) => res.json({ uptime: process.uptime(), __version: "2026-12-25-FIX-V9" }));
+app.get('/health', (req, res) => res.json({ status: 'ok', __version: "2026-12-26-FIX-V10" }));
+app.get('/uptime', (req, res) => res.json({ uptime: process.uptime(), __version: "2026-12-26-FIX-V10" }));
 
 app.get('/', async (req, res) => { try { res.sendFile(path.join(__dirname, '..', 'public', 'index.html')); } catch (err) { res.status(500).send('Error loading page'); } });
 
