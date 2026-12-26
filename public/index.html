@@ -5758,6 +5758,9 @@ function normalizePost(post) {
     const commentsCount = post.comments_count != null ? post.comments_count : (Array.isArray(post.comments) ? post.comments.length : 0);
     const mediaUrl = post.media_url || (post.media && post.media.url) || null;
     const mediaType = post.media_type || (post.media && post.media.type) || null;
+    const price = Number(post.price || 0);
+    const locked = !!post.locked;
+    const hasAccess = typeof post.hasAccess === 'boolean' ? post.hasAccess : (!locked || price <= 0);
     return {
         ...post,
         id: post.id,
@@ -5772,17 +5775,63 @@ function normalizePost(post) {
         media_url: mediaUrl,
         media_type: mediaType,
         media: mediaUrl ? { url: mediaUrl, type: mediaType || 'image' } : null,
-        price: Number(post.price || 0),
-        locked: !!post.locked,
-        hasAccess: post.hasAccess !== false,
-        userLiked: !!post.userLiked
+        price,
+        locked,
+        hasAccess,
+        userLiked: !!post.userLiked,
+        movie_title: post.movie_title || '',
+        has_media: post.has_media !== undefined ? !!post.has_media : !!(mediaUrl || (post.media && post.media.url)),
+        media_proxy_url: post.media_proxy_url || null,
+        is_preview: !!post.is_preview
     };
 }
 
-function initializePosts() { loadPosts(); setupPostInputHandlers(); setupCreatePostBox(); setInterval(pollForPostUpdates, 5000); if (typeof socket !== 'undefined' && socket) socket.on('new-post', (post) => addPostToFeed(normalizePost(post))); }
-async function loadPosts() { try { const currentUser = currentUserSession?.username; const response = await fetch(`/api/posts?username=${currentUser || ''}`); if (response.ok) { const rawPosts = await response.json(); posts = rawPosts.map(normalizePost); renderPosts(); lastUpdateTimestamp = new Date().toISOString(); } else loadPostsFromLocalStorage(); } catch (error) { loadPostsFromLocalStorage(); } }
+function initializePosts() {
+    loadPosts();
+    setupPostInputHandlers();
+    setupCreatePostBox();
+    if (window.postPollInterval) clearInterval(window.postPollInterval);
+    window.postPollInterval = setInterval(pollForPostUpdates, 5000);
+    if (typeof socket !== 'undefined' && socket) socket.on('new-post', (post) => addPostToFeed(normalizePost(post)));
+}
+async function loadPosts() {
+    try {
+        const currentUser = currentUserSession?.username;
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`/api/posts?username=${encodeURIComponent(currentUser || '')}`, {
+            headers: { 'Authorization': token ? `Bearer ${token}` : '' },
+            cache: 'no-store'
+        });
+        if (response.ok) {
+            const rawPosts = await response.json();
+            posts = rawPosts.map(normalizePost);
+            renderPosts();
+            lastUpdateTimestamp = new Date().toISOString();
+        } else loadPostsFromLocalStorage();
+    } catch (error) { loadPostsFromLocalStorage(); }
+}
 function loadPostsFromLocalStorage() { const localPosts = JSON.parse(localStorage.getItem('messageMatePosts')) || []; if (localPosts.length > 0) { posts = localPosts.map(normalizePost); renderPosts(); showInfo('Using locally saved posts (server unavailable)'); } }
-async function pollForPostUpdates() { try { const response = await fetch(`/api/posts/updates?lastUpdate=${lastUpdateTimestamp}`); if (response.ok) { const data = await response.json(); if (data.success && data.posts.length > 0) { data.posts.forEach(updatedPost => { const normalized = normalizePost(updatedPost); const existingIndex = posts.findIndex(p => p.id === normalized.id); if (existingIndex >= 0) posts[existingIndex] = normalized; else posts.unshift(normalized); }); renderPosts(); lastUpdateTimestamp = data.timestamp; } } } catch (error) {} }
+async function pollForPostUpdates() {
+    try {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`/api/posts/updates?lastUpdate=${encodeURIComponent(lastUpdateTimestamp || '')}`, {
+            headers: { 'Authorization': token ? `Bearer ${token}` : '' },
+            cache: 'no-store'
+        });
+        if (response.ok) {
+            const data = await response.json();
+            if (data.success && data.posts.length > 0) {
+                data.posts.forEach(updatedPost => {
+                    const normalized = normalizePost(updatedPost);
+                    const existingIndex = posts.findIndex(p => p.id === normalized.id);
+                    if (existingIndex >= 0) posts[existingIndex] = normalized; else posts.unshift(normalized);
+                });
+                renderPosts();
+                lastUpdateTimestamp = data.timestamp;
+            }
+        }
+    } catch (error) {}
+}
 function debounce(func, wait) { let timeout; return function(...args) { const later = () => { clearTimeout(timeout); func(...args); }; clearTimeout(timeout); timeout = setTimeout(later, wait); }; }
 
 let isLogin = true, longPressTimer, isLongPress = false;
@@ -6102,7 +6151,15 @@ function handleNewPrivateMessage(message) {
 
 function showPrivateMessageNotification(message) { if ('Notification' in window && Notification.permission === 'granted') new Notification(`New message from ${message.sender_username}`, { body: message.content.length > 50 ? message.content.substring(0, 50) + '...' : message.content, icon: getAvatarUrl(message.sender_username) }); updatePrivateMessagesBadge(); }
 async function markMessagesAsRead(senderUsername) { const currentUser = currentUserSession?.username; try { const token = localStorage.getItem('auth_token'); await fetch('/api/private/messages/read', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' }, body: JSON.stringify({ sender_username: senderUsername, receiver_username: currentUser }) }); updatePrivateMessagesBadge(); } catch (error) {} }
-async function loadUnreadCounts() { const currentUser = currentUserSession?.username; if (!currentUser) return; try { const token = localStorage.getItem('auth_token'); const response = await fetch(`/api/private/unread`, { headers: { 'Authorization': token ? `Bearer ${token}` : '' } }); if (response.ok) { const data = await response.json(); updatePrivateMessagesBadge(data.unreadCount); } } catch (error) {} }
+
+async function loadUnreadCounts() {
+    const currentUser = currentUserSession?.username; if (!currentUser) return;
+    try {
+        const token = localStorage.getItem('auth_token');
+        const response = await fetch(`/api/private/unread?username=${encodeURIComponent(currentUser)}`, { headers: { 'Authorization': token ? `Bearer ${token}` : '' } });
+        if (response.ok) { const data = await response.json(); updatePrivateMessagesBadge(data.unreadCount); }
+    } catch (error) {}
+}
 function updatePrivateMessagesBadge(count) { let badge = document.getElementById('private-messages-badge'); if (!badge) { const privateMessagesLink = document.querySelector('a[onclick="showContainer(\'private-messages\')"]'); if (privateMessagesLink) { badge = document.createElement('span'); badge.id = 'private-messages-badge'; badge.className = 'menu-badge'; badge.style.cssText = 'background:#ff4444;color:white;border-radius:10px;padding:2px 6px;font-size:11px;margin-left:5px;'; privateMessagesLink.appendChild(badge); } } if (badge) { if (count > 0) { badge.textContent = count > 99 ? '99+' : count; badge.style.display = 'inline'; } else badge.style.display = 'none'; } }
 function setupUsersSearch() { const searchInput = document.getElementById('search-users'); if (searchInput) { searchInput.addEventListener('input', debounce(function() { const searchTerm = this.value.toLowerCase(); document.querySelectorAll('.user-item').forEach(item => { const username = item.dataset.username; item.style.display = username.toLowerCase().includes(searchTerm) ? 'flex' : 'none'; }); }, 300)); } }
 function showPrivateTypingIndicator(data) { const messagesContainer = document.getElementById('private-chat-messages'); if (!messagesContainer) return; let typingIndicator = document.getElementById('private-typing-indicator'); if (data.isTyping) { if (!typingIndicator) { typingIndicator = document.createElement('div'); typingIndicator.id = 'private-typing-indicator'; typingIndicator.className = 'typing-indicator'; typingIndicator.innerHTML = `${data.username} is typing<div class="typing-dots"><div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div></div>`; messagesContainer.appendChild(typingIndicator); } } else if (typingIndicator) typingIndicator.remove(); if (data.isTyping) messagesContainer.scrollTop = messagesContainer.scrollHeight; }
@@ -6385,6 +6442,19 @@ function initSupabaseRealtime() {
             });
             supabasePublicChannel.on('broadcast', { event: 'clear_all_messages' }, () => { try { const c = document.getElementById('chat-container'); if (c) c.innerHTML = ''; messageContentCache = {}; saveMessageCache(); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'post_deleted' }, (env) => { try { const p = env && env.payload ? env.payload : env; const postId = (p && p.id) ? p.id : p; posts = posts.filter(x => x.id !== postId); const el = document.querySelector(`[data-post-id="${postId}"]`); if (el) el.remove(); } catch (e) {} });
+            supabasePublicChannel.on('broadcast', { event: 'post_visibility_changed' }, (env) => {
+                try {
+                    const p = env && env.payload ? env.payload : env;
+                    if (!p || !p.id) return;
+                    const currentUsername = currentUserSession?.username;
+                    if ((p.visibility || 'public') === 'private' && p.author_username !== currentUsername && currentUsername !== 'Admin0') {
+                        posts = posts.filter(x => x.id !== p.id);
+                        const el = document.querySelector(`[data-post-id="${p.id}"]`); if (el) el.remove();
+                    } else {
+                        loadPosts();
+                    }
+                } catch (e) {}
+            });
             supabasePublicChannel.on('broadcast', { event: 'purchase_success' }, async (env) => { try { const p = env && env.payload ? env.payload : env; if (p && p.item_id) { showSuccess(`✅ Payment confirmed! Unlocking...`); setTimeout(() => loadPosts(), 500); } } catch (e) {} });
             supabasePublicChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'user_profiles' }, (payload) => {
                 if (payload.new && payload.new.username) {
@@ -6557,12 +6627,11 @@ function throttle(func, limit) { let inThrottle; return function() { const args 
 function setupCreatePostBox() { const createPostBoxContainer = document.getElementById('create-post-box-container'); if (!createPostBoxContainer) return; const existingBox = createPostBoxContainer.querySelector('.create-post-box'); if (existingBox) existingBox.remove(); const currentUser = currentUserSession?.username; if (!currentUser) return; const userProfile = getUserProfile(currentUser); const createPostBox = document.createElement('div'); createPostBox.className = 'create-post-box'; createPostBox.onclick = openCreatePostModal; createPostBox.innerHTML = `<div class="create-post-header"><img class="create-post-avatar" src="${userProfile.avatar || `https://i.pravatar.cc/50?u=${currentUser}`}" alt="Your Avatar"><div class="create-post-input">What's on your mind?</div></div><div class="create-post-actions"><div class="create-post-action" onclick="event.stopPropagation(); openImageUpload()"><i class="fas fa-image" style="color: #45bd62;"></i> Photo</div><div class="create-post-action" onclick="event.stopPropagation(); openVideoUpload()"><i class="fas fa-video" style="color: #f5533d;"></i> Video</div><div class="create-post-action" onclick="event.stopPropagation(); openLocationShare()"><i class="fas fa-map-marker-alt" style="color: #f7b928;"></i> Location</div></div>`; createPostBoxContainer.appendChild(createPostBox); }
 function createPostsContainer() { const postsSection = document.getElementById('posts'); if (!postsSection) return; const existingMainContainer = postsSection.querySelector('.posts-main-container'); if (existingMainContainer) existingMainContainer.remove(); const mainContainer = document.createElement('div'); mainContainer.className = 'posts-main-container'; const createPostBoxContainer = document.createElement('div'); createPostBoxContainer.id = 'create-post-box-container'; createPostBoxContainer.className = 'create-post-box-container'; const postsContainer = document.createElement('div'); postsContainer.id = 'posts-container'; postsContainer.className = 'posts-container'; mainContainer.appendChild(createPostBoxContainer); mainContainer.appendChild(postsContainer); postsSection.appendChild(mainContainer); }
 
-// 🔥 NEW: Inject Admin0 price/access UI into Create Post modal
 function injectAdminPriceSection() {
     const currentUsername = currentUserSession?.username;
     const modal = document.getElementById('create-post-modal');
     if (!modal || currentUsername !== 'Admin0') return;
-    if (document.getElementById('admin-price-section')) return; // already injected
+    if (document.getElementById('admin-price-section')) return;
 
     const section = document.createElement('div');
     section.id = 'admin-price-section';
@@ -6581,10 +6650,13 @@ function injectAdminPriceSection() {
             <span style="font-size:13px;font-weight:600;color:#1a1a2e;">Price (KES):</span>
             <input type="number" id="admin-price-input" min="1" step="1" placeholder="e.g. 100" style="flex:1;padding:9px 10px;border:1px solid #ccc;border-radius:6px;font-size:14px;font-weight:600;">
         </div>
+        <div id="admin-movie-title-wrap" style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+            <span style="font-size:13px;font-weight:600;color:#1a1a2e;white-space:nowrap;">Movie title:</span>
+            <input type="text" id="admin-movie-title-input" maxlength="120" placeholder="e.g. The Silent Forest (shown publicly)" style="flex:1;padding:9px 10px;border:1px solid #ccc;border-radius:6px;font-size:14px;font-weight:600;">
+        </div>
         <div id="admin-price-hint" style="font-size:11px;color:#65676b;margin-top:6px;">Users will see 🔒 Premium Content and pay via M-Pesa to unlock this post.</div>
     `;
 
-    // Insert right after the textarea's container (or before media preview)
     const contentEl = document.getElementById('post-content');
     const previewEl = document.getElementById('post-media-preview');
     if (previewEl && previewEl.parentNode) {
@@ -6595,9 +6667,9 @@ function injectAdminPriceSection() {
         modal.appendChild(section);
     }
 
-    // Wire up toggle styling & show/hide price input
     const modeRadios = section.querySelectorAll('input[name="post-price-mode"]');
     const priceWrap = section.querySelector('#admin-price-input-wrap');
+    const movieWrap = section.querySelector('#admin-movie-title-wrap');
     const hint = section.querySelector('#admin-price-hint');
     const applyModeStyles = () => {
         const selected = section.querySelector('input[name="post-price-mode"]:checked')?.value || 'paid';
@@ -6614,9 +6686,11 @@ function injectAdminPriceSection() {
         });
         if (selected === 'paid') {
             priceWrap.style.display = 'flex';
-            hint.textContent = 'Users will see 🔒 Premium Content and pay via M-Pesa to unlock this post.';
+            if (movieWrap) movieWrap.style.display = 'flex';
+            hint.textContent = 'Users will see 🔒 Premium Content and pay via M-Pesa to unlock this post. Movie title (if set) is shown publicly.';
         } else {
             priceWrap.style.display = 'none';
+            if (movieWrap) movieWrap.style.display = 'none';
             hint.textContent = 'Everyone will see this post for free.';
         }
     };
@@ -6624,7 +6698,6 @@ function injectAdminPriceSection() {
     applyModeStyles();
 }
 
-// 🔥 FIXED: Normalize fields, paywall UI, admin menu
 function createPostElement(post) {
     const p = normalizePost(post);
     const postDiv = document.createElement('div'); postDiv.className = 'post-card'; postDiv.dataset.postId = p.id;
@@ -6638,7 +6711,11 @@ function createPostElement(post) {
     const visibility = p.visibility || 'public';
     const mediaUrl = p.media_url;
     const mediaType = p.media_type || 'image';
-    const isPaywalled = p.locked && p.price > 0 && !p.hasAccess;
+    const isPremiumLocked = p.locked && p.price > 0;
+    const isPaywalled = isPremiumLocked && !p.hasAccess;
+    const authToken = localStorage.getItem('auth_token') || '';
+    const hasMedia = p.has_media || !!mediaUrl;
+    const proxySrc = isPremiumLocked && hasMedia ? `/api/posts/${p.id}/media?token=${encodeURIComponent(authToken)}` : null;
 
     let menuItems = '';
     if (isAuthor || isAdmin) menuItems += `<button class="delete-btn" onclick="deletePost('${p.id}')"><i class="fas fa-trash"></i> Delete</button>`;
@@ -6648,18 +6725,20 @@ function createPostElement(post) {
     }
 
     const imageUrlRegex = /(https?:\/\/[^\s]+\.(?:png|jpe?g|gif|webp|bmp|svg))(?:\?[^\s]*)?/gi;
-    const imageMatches = isPaywalled ? [] : [...String(p.content || '').matchAll(imageUrlRegex)];
+    const imageMatches = (!isPremiumLocked && !isPaywalled) ? [...String(p.content || '').matchAll(imageUrlRegex)] : [];
     let displayContent = p.content || '';
     imageMatches.forEach(m => { displayContent = displayContent.replace(m[0], ''); });
     displayContent = displayContent.trim();
+
+    const movieTitleHtml = p.movie_title ? `<div class="post-movie-title" style="font-weight:700;font-size:16px;color:#1a1a2e;margin:6px 0;">🎬 ${escapeHtml(p.movie_title)}</div>` : '';
 
     let paywallHtml = '';
     if (isPaywalled) {
         paywallHtml = `
             <div class="post-paywall">
                 <span class="lock-icon">🔒</span>
-                <div class="paywall-title">Premium Content</div>
-                <div class="paywall-sub">Pay <strong>KES ${p.price}</strong> to unlock this post</div>
+                <div class="paywall-title">${p.movie_title ? 'Locked Movie' : 'Premium Content'}</div>
+                <div class="paywall-sub">Pay <strong>KES ${p.price}</strong> to unlock this ${p.movie_title ? 'movie' : 'post'}</div>
                 <button class="paywall-btn" onclick="openPurchaseModal('${p.id}', ${p.price})">🔓 Buy for ${p.price} KES</button>
             </div>
         `;
@@ -6667,10 +6746,16 @@ function createPostElement(post) {
 
     let mediaHtml = '';
     if (!isPaywalled) {
-        if (mediaUrl) {
-            mediaHtml = `<div class="post-media">${mediaType === 'image' ? `<div class="post-image-container"><img src="${mediaUrl}" alt="Post image" onclick="openZoom('${mediaUrl}')" loading="lazy"></div>` : `<video controls><source src="${mediaUrl}" type="video/mp4"></video>`}</div>`;
+        if (hasMedia && (proxySrc || mediaUrl)) {
+            const src = proxySrc || mediaUrl;
+            const isVideo = (p.media_type || mediaType || '').toLowerCase() === 'video' || /\.(mp4|webm|mov|m4v|ogg)(\?|$)/i.test(src);
+            if (isVideo) {
+                mediaHtml = `<div class="post-media"><video controls preload="metadata"><source src="${src}" type="video/mp4"></video></div>`;
+            } else {
+                mediaHtml = `<div class="post-media"><div class="post-image-container"><img src="${src}" alt="Post image" onclick="openZoom(this.src)" loading="lazy"></div></div>`;
+            }
         } else if (imageMatches.length > 0) {
-            mediaHtml = `<div class="post-media">${imageMatches.map(m => `<div class="post-image-container"><img src="${m[0]}" alt="Post image" onclick="openZoom('${m[0]}')" loading="lazy" style="max-width:100%;border-radius:8px;margin-top:8px;cursor:pointer;"></div>`).join('')}</div>`;
+            mediaHtml = `<div class="post-media">${imageMatches.map(m => `<div class="post-image-container"><img src="${m[0]}" alt="Post image" onclick="openZoom(this.src)" loading="lazy" style="max-width:100%;border-radius:8px;margin-top:8px;cursor:pointer;"></div>`).join('')}</div>`;
         }
     }
 
@@ -6688,6 +6773,7 @@ function createPostElement(post) {
             </div>
             ${menuItems ? `<div class="post-header-actions"><button class="post-menu-btn" onclick="togglePostMenu(this)"><i class="fas fa-ellipsis-v"></i></button><div class="post-dropdown">${menuItems}</div></div>` : ''}
         </div>
+        ${movieTitleHtml}
         ${displayContent ? `<div class="post-content">${escapeHtml(displayContent)}</div>` : ''}
         ${paywallHtml}
         ${mediaHtml}
@@ -6740,7 +6826,6 @@ async function deletePost(postId) {
 
 function renderPosts() { const postsContainer = document.getElementById('posts-container'); if (!postsContainer) { createPostsContainer(); return; } let postsList = postsContainer.querySelector('.posts-list'); if (!postsList) { postsList = document.createElement('div'); postsList.className = 'posts-list'; postsContainer.appendChild(postsList); } postsList.innerHTML = ''; if (posts.length === 0) return; const sortedPosts = [...posts].sort((a, b) => new Date(b.created_at || b.timestamp || 0) - new Date(a.created_at || a.timestamp || 0)); sortedPosts.forEach(post => { postsList.appendChild(createPostElement(post)); }); if (pendingPostId) { setTimeout(() => { const targetPost = document.querySelector(`[data-post-id="${pendingPostId}"]`); if (targetPost) { targetPost.scrollIntoView({ behavior: 'smooth', block: 'center' }); targetPost.classList.add('highlighted-post'); setTimeout(() => targetPost.classList.remove('highlighted-post'), 3000); } pendingPostId = null; }, 100); } }
 
-// 🔥 FIXED: Admin0 can set price + locked; correct media fields; proper error handling
 async function createPost() {
     const contentEl = document.getElementById('post-content');
     const rawContent = contentEl ? contentEl.value.trim() : '';
@@ -6750,13 +6835,11 @@ async function createPost() {
 
     const postData = { author_username: author, content: rawContent };
 
-    // Send correct media fields expected by backend
     if (currentPostMedia.length > 0) {
         postData.media_url = currentPostMedia[0].url;
         postData.media_type = currentPostMedia[0].type;
     }
 
-    // 🔥 Admin0 price / locked handling
     if (author === 'Admin0') {
         const selectedMode = document.querySelector('input[name="post-price-mode"]:checked')?.value || 'paid';
         if (selectedMode === 'paid') {
@@ -6769,6 +6852,9 @@ async function createPost() {
             }
             postData.price = Math.round(priceVal);
             postData.locked = true;
+            const movieTitleEl = document.getElementById('admin-movie-title-input');
+            const movieTitleVal = movieTitleEl ? movieTitleEl.value.trim() : '';
+            if (movieTitleVal) postData.movie_title = movieTitleVal;
         } else {
             postData.price = 0;
             postData.locked = false;
@@ -6794,17 +6880,16 @@ async function createPost() {
         } else {
             const error = await response.json().catch(() => ({}));
             showError(error.error || 'Failed to create post');
-            // Only fall back locally on 5xx server issues, not 4xx validation/auth errors
-            if (response.status >= 500) createPostLocally(rawContent, author);
+            if (response.status >= 500) createPostLocally(rawContent, author, { ...postData, hasAccess: true });
         }
     } catch (error) {
         showError('Failed to create post. Saving locally.');
-        createPostLocally(rawContent, author);
+        createPostLocally(rawContent, author, { ...postData, hasAccess: true });
     }
 }
 
-function createPostLocally(content, author) {
-    const newPost = normalizePost({ id: generatePostId(), author_username: author, content, media: currentPostMedia.length > 0 ? currentPostMedia[0] : null, created_at: new Date().toISOString(), likes_count: 0, comments_count: 0, visibility: 'public' });
+function createPostLocally(content, author, extra = {}) {
+    const newPost = normalizePost({ id: generatePostId(), created_at: new Date().toISOString(), likes_count: 0, comments_count: 0, visibility: 'public', ...extra, author_username: author, content, media: currentPostMedia.length > 0 ? currentPostMedia[0] : (extra.media_url ? { url: extra.media_url, type: extra.media_type || 'image' } : null) });
     posts.unshift(newPost);
     savePostsToLocalStorage();
     addPostToFeed(newPost);
@@ -6899,8 +6984,13 @@ function openCreatePostModal() {
         document.getElementById('post-media-preview').innerHTML = '';
         document.getElementById('submit-post-btn').disabled = true;
         currentPostMedia = [];
-        // 🔥 Inject Admin0 price UI
         injectAdminPriceSection();
+        const priceInput = document.getElementById('admin-price-input');
+        if (priceInput) priceInput.value = '';
+        const movieInput = document.getElementById('admin-movie-title-input');
+        if (movieInput) movieInput.value = '';
+        const paidRadio = document.querySelector('input[name="post-price-mode"][value="paid"]');
+        if (paidRadio) { paidRadio.checked = true; paidRadio.dispatchEvent(new Event('change', { bubbles: true })); }
     }
 }
 function closeCreatePostModal() { const modal = document.getElementById('create-post-modal'); if (modal) modal.style.display = 'none'; }
@@ -6927,15 +7017,12 @@ function formatPostTime(timestamp) {
 
 function getUserProfile(username) { if (profileCache[username]) return profileCache[username]; const profiles = JSON.parse(localStorage.getItem('userProfiles')) || {}; if (profiles[username]) return profiles[username]; return { username, display_name: username, displayName: username, avatar: `https://i.pravatar.cc/50?u=${username}` }; }
 
-// ============================================================
-// ===== PURCHASE FLOW (amount + phone + email + STK push) =====
-// ============================================================
 let activePurchase = null;
 
 function openPurchaseModal(postId, price) {
     document.querySelectorAll('.purchase-modal-overlay').forEach(el => el.remove());
     const post = posts.find(p => p.id === postId);
-    const titlePreview = post ? String(post.content || '').substring(0, 60) : 'Premium content';
+    const titlePreview = post ? (post.movie_title ? `🎬 ${post.movie_title}` : String(post.content || '').substring(0, 60)) : 'Premium content';
     const username = currentUserSession?.username || '';
     const defaultEmail = currentUserSession?.email || `${username}@gmail.com`;
     const lastPhone = localStorage.getItem('lastMpesaPhone') || '';
@@ -7118,6 +7205,6 @@ const currentUserForInit = currentUserSession?.username;
 if (currentUserForInit) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); publishPresence(); }
 document.addEventListener('click', function (e) { if (e.target.tagName === 'IMG' && e.target.closest('.message')) openZoom(e.target.src); });
 // --- END OF JAVASCRIPT CODE ---
-    </script>
+</script>
 </body>
 </html>
