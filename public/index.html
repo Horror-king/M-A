@@ -5357,7 +5357,7 @@ if (typeof io === 'undefined') {
     window.io = function() { return { on: function() {}, emit: function() {}, connected: false, disconnect: function() {} }; };
 }
 
-// ===== Injected CSS: bubbles + post dropdown + paywall + purchase modal =====
+// ===== Injected CSS: bubbles + post dropdown + paywall + purchase modal + movies hub =====
 (function injectFixStyles() {
     if (document.getElementById('fix-styles-v3')) return;
     const style = document.createElement('style');
@@ -5395,6 +5395,64 @@ if (typeof io === 'undefined') {
         @keyframes slideUpModal { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
         .purchase-modal { animation: slideUpModal 0.25s ease-out; }
         .purchase-modal input:focus { outline: none; border-color: #4267B2 !important; box-shadow: 0 0 0 3px rgba(66,103,178,0.15); }
+
+        /* ===== POSTS TABS + MOVIES HUB (MovieHub style) ===== */
+        .posts-tabs { display: flex; gap: 8px; padding: 10px 12px; background: #fff; border-radius: 12px; margin: 0 0 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); position: sticky; top: 0; z-index: 50; }
+        .posts-tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 12px; border: 1px solid #e3e6ea; background: #f7f8fa; color: #4b5563; border-radius: 10px; font-weight: 700; font-size: 14px; cursor: pointer; font-family: inherit; transition: all .15s; }
+        .posts-tab:hover { background: #eef1f6; }
+        .posts-tab.active { background: linear-gradient(135deg,#4267B2,#5b7fd4); color: #fff; border-color: transparent; box-shadow: 0 3px 10px rgba(66,103,178,0.35); }
+        .movies-count-badge { background: #e53e3e; color: #fff; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-left: 2px; }
+        .posts-tab.active .movies-count-badge { background: #fff; color: #4267B2; }
+
+        .movies-hub { background: #0b0b14; border-radius: 16px; padding: 14px; color: #fff; font-family: inherit; box-shadow: 0 8px 30px rgba(0,0,0,0.35); overflow: hidden; }
+        .movies-hub-hero { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 14px; padding: 20px 18px; margin-bottom: 14px; background: linear-gradient(120deg,#141428 0%,#1d1b3a 45%,#3b1d52 100%); overflow: hidden; }
+        .movies-hub-hero::after { content: ""; position: absolute; right: -30px; top: -30px; width: 160px; height: 160px; border-radius: 50%; background: radial-gradient(circle, rgba(168,85,247,0.35) 0%, rgba(168,85,247,0) 70%); }
+        .movies-hub-hero-title { font-size: 24px; font-weight: 800; line-height: 1.1; letter-spacing: -0.5px; }
+        .movies-hub-hero-sub { font-size: 20px; font-weight: 800; line-height: 1.15; background: linear-gradient(90deg,#a855f7,#c084fc,#f0abfc); -webkit-background-clip: text; background-clip: text; color: transparent; margin-bottom: 6px; }
+        .movies-hub-hero-desc { font-size: 12px; color: #c9c9e0; margin-bottom: 12px; max-width: 220px; }
+        .movies-hub-hero-btn { display: inline-flex; align-items: center; gap: 7px; padding: 9px 16px; border: none; border-radius: 999px; background: linear-gradient(90deg,#7c3aed,#a855f7); color: #fff; font-weight: 700; font-size: 13px; cursor: pointer; font-family: inherit; box-shadow: 0 4px 14px rgba(124,58,237,0.5); }
+        .movies-hub-hero-btn:active { transform: scale(0.97); }
+        .movies-hub-hero-art { font-size: 52px; filter: drop-shadow(0 6px 14px rgba(168,85,247,0.5)); }
+
+        .movies-cat-row { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; margin-bottom: 10px; scrollbar-width: none; -ms-overflow-style: none; }
+        .movies-cat-row::-webkit-scrollbar { display: none; }
+        .movies-cat-chip { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-width: 66px; padding: 9px 6px; background: #15151f; border: 1px solid #26263a; border-radius: 12px; color: #c9c9e0; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit; flex-shrink: 0; transition: all .15s; }
+        .movies-cat-chip i { font-size: 17px; color: #a78bfa; }
+        .movies-cat-chip.active { background: #2a1e46; border-color: #8b5cf6; color: #fff; box-shadow: 0 0 0 2px rgba(139,92,246,0.25); }
+        .movies-cat-chip.active i { color: #fff; }
+
+        .movies-section-title { display: flex; align-items: center; justify-content: space-between; font-size: 16px; font-weight: 800; margin: 6px 2px 10px; }
+        .movies-section-count { font-size: 12px; color: #a0a0b8; font-weight: 600; }
+
+        .movies-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+        @media (max-width: 480px) { .movies-grid { grid-template-columns: repeat(2, 1fr); } }
+
+        .movie-card { background: #151521; border: 1px solid #23233a; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; cursor: pointer; transition: transform .15s, box-shadow .15s; }
+        .movie-card:active { transform: scale(0.98); }
+        .movie-poster { position: relative; aspect-ratio: 2/3; background: #0e0e18; overflow: hidden; }
+        .movie-poster img, .movie-poster video { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .movie-poster-fallback { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 8px; background: linear-gradient(160deg,#1b1633 0%,#2a1e46 60%,#3b1d52 100%); font-size: 11px; color: #d7c9f5; font-weight: 700; }
+        .movie-poster-fallback span { font-size: 34px; }
+        .movie-poster-tag { position: absolute; bottom: 6px; left: 6px; background: rgba(0,0,0,0.7); color: #fff; font-size: 9px; font-weight: 700; padding: 2px 7px; border-radius: 999px; letter-spacing: 0.3px; }
+        .movie-locked-badge { position: absolute; top: 6px; left: 6px; background: rgba(0,0,0,0.75); color: #fbbf24; font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
+        .movie-info { padding: 9px 9px 10px; display: flex; flex-direction: column; gap: 5px; flex: 1; }
+        .movie-title { font-size: 12.5px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .movie-meta { font-size: 10.5px; color: #a0a0b8; display: flex; align-items: center; gap: 4px; font-weight: 600; }
+        .movie-price-row { display: flex; align-items: center; justify-content: space-between; margin-top: auto; }
+        .movie-price { font-size: 13.5px; font-weight: 800; color: #fff; }
+        .movie-buy-btn { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 8px 8px; border: none; border-radius: 999px; background: linear-gradient(90deg,#7c3aed,#a855f7); color: #fff; font-weight: 700; font-size: 11.5px; cursor: pointer; font-family: inherit; margin-top: 4px; box-shadow: 0 3px 10px rgba(124,58,237,0.4); }
+        .movie-buy-btn.owned { background: linear-gradient(90deg,#059669,#10b981); box-shadow: 0 3px 10px rgba(5,150,105,0.4); }
+        .movie-buy-btn:active { transform: scale(0.97); }
+        .movies-empty { grid-column: 1 / -1; text-align: center; color: #a0a0b8; padding: 26px 10px; font-size: 13px; }
+
+        .movies-promos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+        @media (max-width: 480px) { .movies-promos { grid-template-columns: 1fr; } }
+        .movies-promo-card { display: flex; align-items: center; gap: 10px; padding: 14px 12px; border-radius: 14px; color: #fff; }
+        .movies-promo-card.promo-deals { background: linear-gradient(120deg,#2a1e46,#4c1d95); border: 1px solid #6d28d9; }
+        .movies-promo-card.promo-instant { background: linear-gradient(120deg,#141428,#1e293b); border: 1px solid #334155; }
+        .promo-emoji { font-size: 28px; }
+        .promo-title { font-size: 13.5px; font-weight: 800; margin-bottom: 2px; }
+        .promo-desc { font-size: 11px; color: #c9c9e0; }
     `;
     (document.head || document.documentElement).appendChild(style);
 })();
@@ -5780,6 +5838,7 @@ function normalizePost(post) {
         hasAccess,
         userLiked: !!post.userLiked,
         movie_title: post.movie_title || '',
+        category: (post.category || 'action').toString().toLowerCase(),
         has_media: post.has_media !== undefined ? !!post.has_media : !!(mediaUrl || (post.media && post.media.url)),
         media_proxy_url: post.media_proxy_url || null,
         is_preview: !!post.is_preview
@@ -6625,7 +6684,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 function throttle(func, limit) { let inThrottle; return function() { const args = arguments, context = this; if (!inThrottle) { func.apply(context, args); inThrottle = true; setTimeout(() => inThrottle = false, limit); } }; }
 
 function setupCreatePostBox() { const createPostBoxContainer = document.getElementById('create-post-box-container'); if (!createPostBoxContainer) return; const existingBox = createPostBoxContainer.querySelector('.create-post-box'); if (existingBox) existingBox.remove(); const currentUser = currentUserSession?.username; if (!currentUser) return; const userProfile = getUserProfile(currentUser); const createPostBox = document.createElement('div'); createPostBox.className = 'create-post-box'; createPostBox.onclick = openCreatePostModal; createPostBox.innerHTML = `<div class="create-post-header"><img class="create-post-avatar" src="${userProfile.avatar || `https://i.pravatar.cc/50?u=${currentUser}`}" alt="Your Avatar"><div class="create-post-input">What's on your mind?</div></div><div class="create-post-actions"><div class="create-post-action" onclick="event.stopPropagation(); openImageUpload()"><i class="fas fa-image" style="color: #45bd62;"></i> Photo</div><div class="create-post-action" onclick="event.stopPropagation(); openVideoUpload()"><i class="fas fa-video" style="color: #f5533d;"></i> Video</div><div class="create-post-action" onclick="event.stopPropagation(); openLocationShare()"><i class="fas fa-map-marker-alt" style="color: #f7b928;"></i> Location</div></div>`; createPostBoxContainer.appendChild(createPostBox); }
-function createPostsContainer() { const postsSection = document.getElementById('posts'); if (!postsSection) return; const existingMainContainer = postsSection.querySelector('.posts-main-container'); if (existingMainContainer) existingMainContainer.remove(); const mainContainer = document.createElement('div'); mainContainer.className = 'posts-main-container'; const createPostBoxContainer = document.createElement('div'); createPostBoxContainer.id = 'create-post-box-container'; createPostBoxContainer.className = 'create-post-box-container'; const postsContainer = document.createElement('div'); postsContainer.id = 'posts-container'; postsContainer.className = 'posts-container'; mainContainer.appendChild(createPostBoxContainer); mainContainer.appendChild(postsContainer); postsSection.appendChild(mainContainer); }
+function createPostsContainer() { const postsSection = document.getElementById('posts'); if (!postsSection) return; const existingMainContainer = postsSection.querySelector('.posts-main-container'); if (existingMainContainer) existingMainContainer.remove(); const mainContainer = document.createElement('div'); mainContainer.className = 'posts-main-container'; const createPostBoxContainer = document.createElement('div'); createPostBoxContainer.id = 'create-post-box-container'; createPostBoxContainer.className = 'create-post-box-container'; const tabs = document.createElement('div'); tabs.className = 'posts-tabs'; tabs.innerHTML = `<button class="posts-tab active" id="tab-feed" onclick="switchPostsTab('feed')"><i class="fas fa-newspaper"></i> Feed</button><button class="posts-tab" id="tab-movies" onclick="switchPostsTab('movies')"><i class="fas fa-film"></i> Movies <span class="movies-count-badge" id="movies-count-badge" style="display:none;">0</span></button>`; const postsContainer = document.createElement('div'); postsContainer.id = 'posts-container'; postsContainer.className = 'posts-container'; mainContainer.appendChild(createPostBoxContainer); mainContainer.appendChild(tabs); mainContainer.appendChild(postsContainer); postsSection.appendChild(mainContainer); }
 
 function injectAdminPriceSection() {
     const currentUsername = currentUserSession?.username;
@@ -6654,6 +6713,18 @@ function injectAdminPriceSection() {
             <span style="font-size:13px;font-weight:600;color:#1a1a2e;white-space:nowrap;">Movie title:</span>
             <input type="text" id="admin-movie-title-input" maxlength="120" placeholder="e.g. The Silent Forest (shown publicly)" style="flex:1;padding:9px 10px;border:1px solid #ccc;border-radius:6px;font-size:14px;font-weight:600;">
         </div>
+        <div id="admin-category-wrap" style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+            <span style="font-size:13px;font-weight:600;color:#1a1a2e;white-space:nowrap;">Category:</span>
+            <select id="admin-category-select" style="flex:1;padding:9px 10px;border:1px solid #ccc;border-radius:6px;font-size:14px;font-weight:600;background:white;">
+                <option value="action">Action</option>
+                <option value="comedy">Comedy</option>
+                <option value="drama">Drama</option>
+                <option value="scifi">Sci-Fi</option>
+                <option value="horror">Horror</option>
+                <option value="animation">Animation</option>
+                <option value="thriller">Thriller</option>
+            </select>
+        </div>
         <div id="admin-price-hint" style="font-size:11px;color:#65676b;margin-top:6px;">Users will see 🔒 Premium Content and pay via M-Pesa to unlock this post.</div>
     `;
 
@@ -6670,6 +6741,7 @@ function injectAdminPriceSection() {
     const modeRadios = section.querySelectorAll('input[name="post-price-mode"]');
     const priceWrap = section.querySelector('#admin-price-input-wrap');
     const movieWrap = section.querySelector('#admin-movie-title-wrap');
+    const categoryWrap = section.querySelector('#admin-category-wrap');
     const hint = section.querySelector('#admin-price-hint');
     const applyModeStyles = () => {
         const selected = section.querySelector('input[name="post-price-mode"]:checked')?.value || 'paid';
@@ -6687,10 +6759,12 @@ function injectAdminPriceSection() {
         if (selected === 'paid') {
             priceWrap.style.display = 'flex';
             if (movieWrap) movieWrap.style.display = 'flex';
-            hint.textContent = 'Users will see 🔒 Premium Content and pay via M-Pesa to unlock this post. Movie title (if set) is shown publicly.';
+            if (categoryWrap) categoryWrap.style.display = 'flex';
+            hint.textContent = 'Users will see 🔒 Premium Content and pay via M-Pesa to unlock this post. Movie title (if set) is shown publicly and appears in the 🎬 Movies tab.';
         } else {
             priceWrap.style.display = 'none';
             if (movieWrap) movieWrap.style.display = 'none';
+            if (categoryWrap) categoryWrap.style.display = 'none';
             hint.textContent = 'Everyone will see this post for free.';
         }
     };
@@ -6824,7 +6898,246 @@ async function deletePost(postId) {
     } catch (error) { showError(error.message); }
 }
 
-function renderPosts() { const postsContainer = document.getElementById('posts-container'); if (!postsContainer) { createPostsContainer(); return; } let postsList = postsContainer.querySelector('.posts-list'); if (!postsList) { postsList = document.createElement('div'); postsList.className = 'posts-list'; postsContainer.appendChild(postsList); } postsList.innerHTML = ''; if (posts.length === 0) return; const sortedPosts = [...posts].sort((a, b) => new Date(b.created_at || b.timestamp || 0) - new Date(a.created_at || a.timestamp || 0)); sortedPosts.forEach(post => { postsList.appendChild(createPostElement(post)); }); if (pendingPostId) { setTimeout(() => { const targetPost = document.querySelector(`[data-post-id="${pendingPostId}"]`); if (targetPost) { targetPost.scrollIntoView({ behavior: 'smooth', block: 'center' }); targetPost.classList.add('highlighted-post'); setTimeout(() => targetPost.classList.remove('highlighted-post'), 3000); } pendingPostId = null; }, 100); } }
+/* ===== MOVIES HUB (MovieHub-style UI) ===== */
+let activePostsTab = 'feed';
+let activeMovieCategory = 'all';
+
+const MOVIE_CATEGORIES = [
+    { id: 'all', label: 'All', icon: 'fa-film' },
+    { id: 'action', label: 'Action', icon: 'fa-bolt' },
+    { id: 'comedy', label: 'Comedy', icon: 'fa-laugh' },
+    { id: 'drama', label: 'Drama', icon: 'fa-theater-masks' },
+    { id: 'scifi', label: 'Sci-Fi', icon: 'fa-rocket' },
+    { id: 'horror', label: 'Horror', icon: 'fa-ghost' },
+    { id: 'animation', label: 'Animation', icon: 'fa-gamepad' },
+    { id: 'thriller', label: 'Thriller', icon: 'fa-user-secret' }
+];
+
+function isMoviePost(post) {
+    if (!post) return false;
+    if (post.movie_title && String(post.movie_title).trim()) return true;
+    return !!(post.locked && Number(post.price) > 0);
+}
+
+function switchPostsTab(tab) {
+    activePostsTab = tab === 'movies' ? 'movies' : 'feed';
+    updatePostsTabUI();
+    renderPosts();
+}
+
+function updatePostsTabUI() {
+    const feedTab = document.getElementById('tab-feed');
+    const moviesTab = document.getElementById('tab-movies');
+    if (feedTab) feedTab.classList.toggle('active', activePostsTab === 'feed');
+    if (moviesTab) moviesTab.classList.toggle('active', activePostsTab === 'movies');
+    const badge = document.getElementById('movies-count-badge');
+    if (badge) {
+        const count = posts.filter(isMoviePost).length;
+        badge.textContent = count;
+        badge.style.display = count > 0 ? 'inline-block' : 'none';
+    }
+}
+
+function scrollToMovieGrid() {
+    const grid = document.getElementById('movies-grid');
+    if (grid) { grid.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (posts.filter(isMoviePost).length === 0) showInfo('No movies available yet. Check back soon!');
+}
+
+function buildMoviesHub() {
+    const hub = document.createElement('div');
+    hub.className = 'movies-hub';
+    const movies = posts.filter(isMoviePost).sort((a, b) => new Date(b.created_at || b.timestamp || 0) - new Date(a.created_at || a.timestamp || 0));
+    const filtered = activeMovieCategory === 'all' ? movies : movies.filter(m => (m.category || 'action') === activeMovieCategory);
+
+    const hero = document.createElement('div');
+    hero.className = 'movies-hub-hero';
+    hero.innerHTML = `
+        <div>
+            <div class="movies-hub-hero-title">Top Movies</div>
+            <div class="movies-hub-hero-sub">At Your Fingertips</div>
+            <div class="movies-hub-hero-desc">Buy, Download &amp; Watch Anytime, Anywhere!</div>
+            <button class="movies-hub-hero-btn" onclick="scrollToMovieGrid()"><i class="fas fa-shopping-cart"></i> Buy Now <i class="fas fa-arrow-right"></i></button>
+        </div>
+        <div class="movies-hub-hero-art">🎬</div>
+    `;
+    hub.appendChild(hero);
+
+    const catRow = document.createElement('div');
+    catRow.className = 'movies-cat-row';
+    MOVIE_CATEGORIES.forEach(cat => {
+        const chip = document.createElement('button');
+        chip.className = 'movies-cat-chip' + (activeMovieCategory === cat.id ? ' active' : '');
+        chip.innerHTML = `<i class="fas ${cat.icon}"></i><span>${cat.label}</span>`;
+        chip.onclick = () => { activeMovieCategory = cat.id; renderPosts(); };
+        catRow.appendChild(chip);
+    });
+    hub.appendChild(catRow);
+
+    const secTitle = document.createElement('div');
+    secTitle.className = 'movies-section-title';
+    secTitle.innerHTML = `<span>🔥 Trending Movies</span><span class="movies-section-count">${filtered.length} movie${filtered.length === 1 ? '' : 's'}</span>`;
+    hub.appendChild(secTitle);
+
+    const grid = document.createElement('div');
+    grid.className = 'movies-grid';
+    grid.id = 'movies-grid';
+    if (filtered.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'movies-empty';
+        empty.innerHTML = `<div style="font-size:36px;margin-bottom:8px;">🎬</div><div>No movies here yet.${currentUserSession?.username === 'Admin0' ? ' Post a movie from the Create Post box (set a movie title & price)!' : ' Check back soon!'}</div>`;
+        grid.appendChild(empty);
+    } else {
+        filtered.forEach(movie => grid.appendChild(createMovieCard(movie)));
+    }
+    hub.appendChild(grid);
+
+    const promos = document.createElement('div');
+    promos.className = 'movies-promos';
+    promos.innerHTML = `
+        <div class="movies-promo-card promo-deals">
+            <div class="promo-emoji">🎬🍿</div>
+            <div><div class="promo-title">Big Deals!</div><div class="promo-desc">Get your favorite movies at the best prices.</div></div>
+        </div>
+        <div class="movies-promo-card promo-instant">
+            <div class="promo-emoji">⚡</div>
+            <div><div class="promo-title">Instant Access</div><div class="promo-desc">Buy and start watching in seconds!</div></div>
+        </div>
+    `;
+    hub.appendChild(promos);
+
+    return hub;
+}
+
+function createMovieCard(m) {
+    const post = normalizePost(m);
+    const card = document.createElement('div');
+    card.className = 'movie-card';
+    card.dataset.movieId = post.id;
+
+    const isLocked = post.locked && post.price > 0 && !post.hasAccess;
+    const title = post.movie_title || String(post.content || 'Untitled').substring(0, 40);
+    const mediaUrl = post.media_url;
+    const isVideo = (post.media_type || '').toLowerCase() === 'video';
+
+    const poster = document.createElement('div');
+    poster.className = 'movie-poster';
+    const fallbackHtml = `<div class="movie-poster-fallback"><span>🎬</span><div>${escapeHtml(title)}</div></div>`;
+
+    if (mediaUrl) {
+        if (isVideo) {
+            const v = document.createElement('video');
+            v.src = mediaUrl; v.muted = true; v.playsInline = true; v.preload = 'metadata';
+            poster.appendChild(v);
+        } else {
+            const img = document.createElement('img');
+            img.src = mediaUrl; img.alt = title; img.loading = 'lazy';
+            img.onerror = () => { poster.innerHTML = fallbackHtml; };
+            poster.appendChild(img);
+        }
+    } else {
+        poster.innerHTML = fallbackHtml;
+    }
+
+    if (isLocked) {
+        const badge = document.createElement('div');
+        badge.className = 'movie-locked-badge';
+        badge.innerHTML = '🔒 Premium';
+        poster.appendChild(badge);
+    }
+    const tag = document.createElement('div');
+    tag.className = 'movie-poster-tag';
+    tag.textContent = isVideo ? 'HD • Video' : 'HD • Movie';
+    poster.appendChild(tag);
+    card.appendChild(poster);
+
+    const info = document.createElement('div');
+    info.className = 'movie-info';
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'movie-title';
+    titleEl.textContent = title;
+    titleEl.title = title;
+    info.appendChild(titleEl);
+
+    const meta = document.createElement('div');
+    meta.className = 'movie-meta';
+    meta.innerHTML = `<i class="fas fa-star" style="color:#fbbf24;"></i> ${post.likes_count || 0} <span>•</span> <i class="far fa-comment"></i> ${post.comments_count || 0}`;
+    info.appendChild(meta);
+
+    const priceRow = document.createElement('div');
+    priceRow.className = 'movie-price-row';
+    const priceEl = document.createElement('div');
+    priceEl.className = 'movie-price';
+    priceEl.textContent = post.price > 0 ? `KES ${post.price}` : 'FREE';
+    priceRow.appendChild(priceEl);
+    info.appendChild(priceRow);
+
+    const btn = document.createElement('button');
+    btn.className = 'movie-buy-btn' + (!isLocked ? ' owned' : '');
+    if (isLocked) {
+        btn.innerHTML = `<i class="fas fa-shopping-cart"></i> Buy Now`;
+        btn.onclick = (e) => { e.stopPropagation(); openPurchaseModal(post.id, post.price); };
+    } else {
+        btn.innerHTML = `<i class="fas fa-play"></i> Watch`;
+        btn.onclick = (e) => { e.stopPropagation(); openMovieWatch(post); };
+    }
+    info.appendChild(btn);
+    card.appendChild(info);
+
+    card.onclick = () => { openMovieInFeed(post.id); };
+    return card;
+}
+
+function openMovieWatch(post) {
+    if (post.media_url && (post.media_type || '').toLowerCase() !== 'video') {
+        openZoom(post.media_url);
+        return;
+    }
+    openMovieInFeed(post.id);
+}
+
+function openMovieInFeed(postId) {
+    activePostsTab = 'feed';
+    updatePostsTabUI();
+    renderPosts();
+    setTimeout(() => {
+        const el = document.querySelector(`[data-post-id="${postId}"]`);
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.classList.add('highlighted-post');
+            setTimeout(() => el.classList.remove('highlighted-post'), 2500);
+        }
+    }, 150);
+}
+
+function renderPosts() {
+    const postsContainer = document.getElementById('posts-container');
+    if (!postsContainer) { createPostsContainer(); return; }
+    if (pendingPostId && activePostsTab === 'movies') { activePostsTab = 'feed'; }
+    updatePostsTabUI();
+    postsContainer.innerHTML = '';
+    if (activePostsTab === 'movies') {
+        postsContainer.appendChild(buildMoviesHub());
+        return;
+    }
+    const postsList = document.createElement('div');
+    postsList.className = 'posts-list';
+    const sortedPosts = [...posts].sort((a, b) => new Date(b.created_at || b.timestamp || 0) - new Date(a.created_at || a.timestamp || 0));
+    sortedPosts.forEach(post => { postsList.appendChild(createPostElement(post)); });
+    postsContainer.appendChild(postsList);
+    if (pendingPostId) {
+        setTimeout(() => {
+            const targetPost = document.querySelector(`[data-post-id="${pendingPostId}"]`);
+            if (targetPost) {
+                targetPost.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                targetPost.classList.add('highlighted-post');
+                setTimeout(() => targetPost.classList.remove('highlighted-post'), 3000);
+            }
+            pendingPostId = null;
+        }, 100);
+    }
+}
 
 async function createPost() {
     const contentEl = document.getElementById('post-content');
@@ -6855,6 +7168,8 @@ async function createPost() {
             const movieTitleEl = document.getElementById('admin-movie-title-input');
             const movieTitleVal = movieTitleEl ? movieTitleEl.value.trim() : '';
             if (movieTitleVal) postData.movie_title = movieTitleVal;
+            const categoryEl = document.getElementById('admin-category-select');
+            if (categoryEl && categoryEl.value) postData.category = categoryEl.value;
         } else {
             postData.price = 0;
             postData.locked = false;
@@ -6907,12 +7222,12 @@ async function likePost(postId) {
         if (response.ok) {
             const result = await response.json();
             const postIndex = posts.findIndex(p => p.id === postId);
-            if (postIndex >= 0) { posts[postIndex].likes = result.likesCount; posts[postIndex].likes_count = result.likesCount; posts[postIndex].userLiked = result.userLiked; updatePostLikesUI(postId, result.likesCount, result.userLiked); savePostsToLocalStorage(); }
+            if (postIndex >= 0) { posts[postIndex].likes = result.likesCount; posts[postIndex].likes_count = result.likesCount; posts[postIndex].userLiked = result.userLiked; updatePostLikesUI(postId, result.likesCount, result.userLiked); savePostsToLocalStorage(); if (activePostsTab === 'movies') renderPosts(); }
         } else { const error = await response.json(); showError(error.error || 'Failed to like post'); likePostLocally(postId); }
     } catch (error) { showError('Failed to like post. Liking locally.'); likePostLocally(postId); }
 }
 
-function likePostLocally(postId) { const post = posts.find(p => p.id === postId); if (!post) return; const newCount = (post.likes_count || 0) + 1; post.likes = newCount; post.likes_count = newCount; post.userLiked = true; savePostsToLocalStorage(); updatePostLikesUI(postId, newCount, true); showSuccess('Liked!'); }
+function likePostLocally(postId) { const post = posts.find(p => p.id === postId); if (!post) return; const newCount = (post.likes_count || 0) + 1; post.likes = newCount; post.likes_count = newCount; post.userLiked = true; savePostsToLocalStorage(); updatePostLikesUI(postId, newCount, true); if (activePostsTab === 'movies') renderPosts(); showSuccess('Liked!'); }
 function updatePostLikesUI(postId, likesCount, userLiked) { const postElement = document.querySelector(`[data-post-id="${postId}"]`); if (postElement) { const likesElement = postElement.querySelector('.post-likes'), likeButton = postElement.querySelector('.post-action.like i'); if (likesElement) likesElement.innerHTML = `<i class="fas fa-thumbs-up"></i> ${likesCount}`; if (likeButton) likeButton.className = userLiked ? 'fas fa-thumbs-up' : 'far fa-thumbs-up'; } }
 
 async function loadCommentsForPost(postId) {
@@ -6946,6 +7261,7 @@ async function addComment(postId, text) {
                 posts[postIndex].comments_count = newCount;
                 const postEl = document.querySelector(`[data-post-id="${postId}"]`);
                 if (postEl) { const cc = postEl.querySelector('.post-comments-count'); if (cc) cc.textContent = `${newCount} comments`; }
+                if (activePostsTab === 'movies') renderPosts();
             }
         } else { const error = await response.json(); showError(error.error || 'Failed to add comment'); }
     } catch (error) { showError('Failed to add comment.'); }
@@ -6966,7 +7282,18 @@ function closeComments(postId) { const commentsSection = document.getElementById
 function addCommentFromInput(postId) { const postElement = document.querySelector(`[data-post-id="${postId}"]`); if (!postElement) return; const input = document.getElementById(`comment-input-${postId}`), text = input.value.trim(); if (text) { addComment(postId, text); input.value = ''; } }
 function handleCommentKeypress(event, postId) { if (event.key === 'Enter') { const input = event.target, text = input.value.trim(); if (text) { addComment(postId, text); input.value = ''; } } }
 function sharePost(postId) { const url = new URL(window.location.href); url.searchParams.set('post', postId); const shareUrl = url.href; navigator.clipboard.writeText(shareUrl).then(() => showSuccess('Post link copied to clipboard!')).catch(() => showError('Failed to copy post link')); }
-function addPostToFeed(post) { const normalized = normalizePost(post); const postsContainer = document.getElementById('posts-container'); if (!postsContainer) return; let postsList = postsContainer.querySelector('.posts-list'); if (!postsList) { postsList = document.createElement('div'); postsList.className = 'posts-list'; postsContainer.appendChild(postsList); } const existingPost = document.querySelector(`[data-post-id="${normalized.id}"]`); if (existingPost) return; const postElement = createPostElement(normalized); postsList.insertBefore(postElement, postsList.firstChild); }
+function addPostToFeed(post) {
+    const normalized = normalizePost(post);
+    if (activePostsTab === 'movies') { renderPosts(); return; }
+    const postsContainer = document.getElementById('posts-container');
+    if (!postsContainer) return;
+    let postsList = postsContainer.querySelector('.posts-list');
+    if (!postsList) { postsList = document.createElement('div'); postsList.className = 'posts-list'; postsContainer.appendChild(postsList); }
+    const existingPost = document.querySelector(`[data-post-id="${normalized.id}"]`);
+    if (existingPost) return;
+    const postElement = createPostElement(normalized);
+    postsList.insertBefore(postElement, postsList.firstChild);
+}
 function generatePostId() { return 'post_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9); }
 
 function openCreatePostModal() {
@@ -6989,6 +7316,8 @@ function openCreatePostModal() {
         if (priceInput) priceInput.value = '';
         const movieInput = document.getElementById('admin-movie-title-input');
         if (movieInput) movieInput.value = '';
+        const categorySelect = document.getElementById('admin-category-select');
+        if (categorySelect) categorySelect.value = 'action';
         const paidRadio = document.querySelector('input[name="post-price-mode"][value="paid"]');
         if (paidRadio) { paidRadio.checked = true; paidRadio.dispatchEvent(new Event('change', { bubbles: true })); }
     }
@@ -7195,7 +7524,7 @@ async function blockUser(usernameToBlock) { if (!confirm(`Are you sure you want 
 
 function initSocket() {
     if (operaMessenger.isOperaMini) { operaMessenger.startPolling((message) => { const isOwnMessage = message.username === currentUserSession?.username; const isAIResponse = message.username === 'AI' || message.username === 'Bot'; if (!isOwnMessage || isAIResponse) { let replyImageUrl = null; if (message.id && pendingReplyImages[message.id]) replyImageUrl = pendingReplyImages[message.id]; if (message.id) { messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache(); } displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to, message.username, message.id, true, null, null, message.image_url, replyImageUrl, message.created_at || new Date().toISOString()); if (document.visibilityState !== 'visible' && !isOwnMessage) showNotification(message.username, message.content); } }, (messageId) => { const messageElement = document.querySelector(`[data-id="${messageId}"]`); if (messageElement) { messageElement.remove(); showSuccess('Message deleted (by another user)'); } delete messageContentCache[messageId]; saveMessageCache(); if (replyToMessageId && replyToMessageId === messageId) updateReplyPreviewDeleted(); }); setTimeout(() => loadMessages(), 1000); return; }
-    try { socket = io({ transports: ['polling', 'websocket'], upgrade: false, forceNew: true, reconnection: true, reconnectionAttempts: 10, reconnectionDelay: 1000, reconnectionDelayMax: 5000, timeout: 20000 }); socket.on('connect', () => { const username = currentUserSession?.username; if (username) { socket.emit('user-online', username); socket.emit('join-user-room', username); } setTimeout(addTouchListenersToExistingMessages, 1000); socket.on('game-update', handleGameUpdate); }); socket.on('new-message', (message) => { const isOwnMessage = message.username === currentUserSession?.username; const isAIResponse = message.username === 'AI' || message.username === 'Bot'; if (isOwnMessage) { const userMessages = document.querySelectorAll(`.message[data-username="${message.username}"]:not([data-id]), .message.sent:not([data-id])`); userMessages.forEach(msg => { if (msg.dataset.content === message.content && !msg.dataset.id) { msg.dataset.id = message.id; msg.setAttribute('data-id', message.id); } }); } if (message.id) { messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache(); } const existingMessage = document.querySelector(`[data-id="${message.id}"]`); if (!existingMessage && (!isOwnMessage || isAIResponse)) { let replyImageUrl = null; if (message.id && pendingReplyImages[message.id]) replyImageUrl = pendingReplyImages[message.id]; displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to, message.username, message.id, true, null, null, message.image_url, replyImageUrl, message.created_at || new Date().toISOString()); if (document.visibilityState !== 'visible' && !isOwnMessage) showNotification(message.username, message.content); } }); socket.on('chat-messages', (messages) => renderMessages(messages, true)); socket.on('message-deleted', (messageId) => { const messageElement = document.querySelector(`[data-id="${messageId}"]`); if (messageElement) { messageElement.remove(); showSuccess('Message deleted (by another user)'); } delete messageContentCache[messageId]; saveMessageCache(); if (replyToMessageId && replyToMessageId === messageId) updateReplyPreviewDeleted(); }); socket.on('clear-all-messages', () => { const chatContainer = document.getElementById('chat-container'); if (chatContainer) { chatContainer.innerHTML = ''; showInfo('All public messages have been cleared by Admin0.'); } messageContentCache = {}; saveMessageCache(); }); socket.on('user-status-change', (data) => { onlineUsers = data.onlineUsers || []; updateOnlineUsersList(onlineUsers); if (data.username && data.status) updateAllMessagesFromUser(data.username, data.status, data.lastSeen); updateUserStatusIndicator(data.username, data.status, data.lastSeen); }); socket.on('user-typing-start', (data) => showTypingIndicator(data.username)); socket.on('user-typing-stop', (data) => hideTypingIndicator(data.username)); socket.on('post-deleted', (postId) => { posts = posts.filter(p => p.id !== postId); const postElement = document.querySelector(`[data-post-id="${postId}"]`); if (postElement) postElement.remove(); }); socket.on('post-visibility-changed', (updatedPost) => { const index = posts.findIndex(p => p.id === updatedPost.id); if (index !== -1) posts[index] = normalizePost(updatedPost); renderPosts(); }); socket.on('disconnect', (reason) => {}); socket.on('connect_error', (error) => {}); const heartbeatInterval = setInterval(() => { const username = currentUserSession?.username; if (username && socket.connected) socket.emit('user-online', username); }, 120000); window.addEventListener('beforeunload', () => { clearInterval(heartbeatInterval); if (window.socketFallback) clearInterval(window.socketFallback); if (operaMessenger) operaMessenger.stopPolling(); if (usersRefreshInterval) clearInterval(usersRefreshInterval); saveMessageCache(); if (gameRoomCode && socket) socket.emit('leave-game-room', gameRoomCode); }); } catch (e) {}
+    try { socket = io({ transports: ['polling', 'websocket'], upgrade: false, forceNew: true, reconnection: true, reconnectionAttempts: 10, reconnectionDelay: 1000, reconnectionDelayMax: 5000, timeout: 20000 }); socket.on('connect', () => { const username = currentUserSession?.username; if (username) { socket.emit('user-online', username); socket.emit('join-user-room', username); } setTimeout(addTouchListenersToExistingMessages, 1000); socket.on('game-update', handleGameUpdate); }); socket.on('new-message', (message) => { const isOwnMessage = message.username === currentUserSession?.username; const isAIResponse = message.username === 'AI' || message.username === 'Bot'; if (isOwnMessage) { const userMessages = document.querySelectorAll(`.message[data-username="${message.username}"]:not([data-id]), .message.sent:not([data-id])`); userMessages.forEach(msg => { if (msg.dataset.content === message.content && !msg.dataset.id) { msg.dataset.id = message.id; msg.setAttribute('data-id', message.id); } }); } if (message.id) { messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache(); } const existingMessage = document.querySelector(`[data-id="${message.id}"]`); if (!existingMessage && (!isOwnMessage || isAIResponse)) { let replyImageUrl = null; if (message.id && pendingReplyImages[message.id]) replyImageUrl = pendingReplyImages[message.id]; displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to, message.username, message.id, true, null, null, message.image_url, replyImageUrl, message.created_at || new Date().toISOString()); if (document.visibilityState !== 'visible' && !isOwnMessage) showNotification(message.username, message.content); } }); socket.on('chat-messages', (messages) => renderMessages(messages, true)); socket.on('message-deleted', (messageId) => { const messageElement = document.querySelector(`[data-id="${messageId}"]`); if (messageElement) { messageElement.remove(); showSuccess('Message deleted (by another user)'); } delete messageContentCache[messageId]; saveMessageCache(); if (replyToMessageId && replyToMessageId === messageId) updateReplyPreviewDeleted(); }); socket.on('clear-all-messages', () => { const chatContainer = document.getElementById('chat-container'); if (chatContainer) { chatContainer.innerHTML = ''; showInfo('All public messages have been cleared by Admin0.'); } messageContentCache = {}; saveMessageCache(); }); socket.on('user-status-change', (data) => { onlineUsers = data.onlineUsers || []; updateOnlineUsersList(onlineUsers); if (data.username && data.status) updateAllMessagesFromUser(data.username, data.status, data.lastSeen); updateUserStatusIndicator(data.username, data.status, data.lastSeen); }); socket.on('user-typing-start', (data) => showTypingIndicator(data.username)); socket.on('user-typing-stop', (data) => hideTypingIndicator(data.username)); socket.on('post-deleted', (postId) => { posts = posts.filter(p => p.id !== postId); const postElement = document.querySelector(`[data-post-id="${postId}"]`); if (postElement) postElement.remove(); if (activePostsTab === 'movies') renderPosts(); }); socket.on('post-visibility-changed', (updatedPost) => { const index = posts.findIndex(p => p.id === updatedPost.id); if (index !== -1) posts[index] = normalizePost(updatedPost); renderPosts(); }); socket.on('disconnect', (reason) => {}); socket.on('connect_error', (error) => {}); const heartbeatInterval = setInterval(() => { const username = currentUserSession?.username; if (username && socket.connected) socket.emit('user-online', username); }, 120000); window.addEventListener('beforeunload', () => { clearInterval(heartbeatInterval); if (window.socketFallback) clearInterval(window.socketFallback); if (operaMessenger) operaMessenger.stopPolling(); if (usersRefreshInterval) clearInterval(usersRefreshInterval); saveMessageCache(); if (gameRoomCode && socket) socket.emit('leave-game-room', gameRoomCode); }); } catch (e) {}
 }
 
 function updateReplyPreviewDeleted() { if (elements.replyPreview) { elements.replyPreview.innerHTML = `<div class="reply-preview" style="background-color: #ffebee; border-left-color: #f44336;"><div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:#d32f2f;">The message you replied to was deleted.</span><button onclick="clearReply()" style="margin-left:5px;font-size:12px;padding:2px 5px;">Cancel</button></div></div>`; } }
