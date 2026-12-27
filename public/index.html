@@ -7580,6 +7580,6 @@ const currentUserForInit = currentUserSession?.username;
 if (currentUserForInit) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); publishPresence(); }
 document.addEventListener('click', function (e) { if (e.target.tagName === 'IMG' && e.target.closest('.message')) openZoom(e.target.src); });
 // --- END OF JAVASCRIPT CODE ---
-   </scrip>
- </body>
- </html>
+</script>
+</body>
+</html>
