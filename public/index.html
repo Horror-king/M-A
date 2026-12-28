@@ -5398,15 +5398,15 @@ if (typeof io === 'undefined') {
 
         /* ===== Community layout: Tabs + full-width feed/movies ===== */
         .main-chat-interface { min-height: 0 !important; }
-        #posts { flex: 1 1 auto !important; min-height: 0 !important; max-height: none !important; overflow-y: auto !important; overflow-x: hidden !important; -webkit-overflow-scrolling: touch; box-sizing: border-box !important; padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px)) !important; }
+        #posts { flex: 1 1 auto !important; min-height: 0 !important; max-height: none !important; overflow-y: auto !important; overflow-x: hidden !important; -webkit-overflow-scrolling: touch; box-sizing: border-box !important; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important; }
         .posts-main-container { padding-bottom: 0 !important; width: 100%; box-sizing: border-box; }
-        .post-feed-tabs { display: flex !important; gap: 8px; padding: 8px; background: #eef2f9; border-radius: 12px; margin: 0 0 12px; width: 100%; box-sizing: border-box; position: sticky; top: 0; z-index: 50; box-shadow: 0 2px 8px rgba(0,0,0,.05); }
+        .post-feed-tabs { display: flex !important; gap: 8px; padding: 8px; background: #eef2f9; border-radius: 12px; margin: 0; width: 100%; box-sizing: border-box; position: sticky; top: 0; z-index: 50; box-shadow: 0 2px 8px rgba(0,0,0,.05); }
         .post-feed-tab { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px; border-radius: 10px; border: none; background: #ffffff; color: #1a1a2e; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; box-shadow: 0 1px 3px rgba(0,0,0,.06); transition: background .15s, color .15s, box-shadow .15s, transform .1s; white-space: nowrap; }
         .post-feed-tab:active { transform: scale(.97); }
         .post-feed-tab.active { background: linear-gradient(135deg, #4267B2, #5b7fd4); color: #ffffff; box-shadow: 0 4px 12px rgba(66,103,178,.35); }
         .post-feed-tab .tab-count { background: rgba(0,0,0,.08); color: inherit; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 800; min-width: 18px; text-align: center; }
         .post-feed-tab.active .tab-count { background: rgba(255,255,255,.25); color: #ffffff; }
-        .community-layout { display: flex; flex-direction: column; gap: 14px; align-items: stretch; width: 100%; box-sizing: border-box; padding-bottom: 20px; }
+        .community-layout { display: flex; flex-direction: column; gap: 14px; align-items: stretch; width: 100%; box-sizing: border-box; padding-bottom: 4px; }
         .community-col { min-width: 0; display: flex; flex-direction: column; gap: 12px; width: 100%; }
         .community-col-left .create-post-box { margin-bottom: 0; }
         .community-col-left .posts-list { display: flex; flex-direction: column; gap: 12px; }
@@ -5862,7 +5862,7 @@ function showContainer(containerId) {
     const dropdown = document.getElementById('dropdown'); if (dropdown) dropdown.style.display = 'none'; const kebabDropdown = document.querySelector('.kebab-dropdown'); if (kebabDropdown) kebabDropdown.classList.remove('active');
 }
 
-let posts = [], lastUpdateTimestamp = null, currentPostMedia = [], activePostTab = 'all';
+let posts = [], lastUpdateTimestamp = null, currentPostMedia = [], activePostTab = 'posts';
 
 function normalizePost(post) {
     if (!post) return post;
@@ -5947,7 +5947,15 @@ function ensurePostFeedTabs() {
         tabs = document.createElement('div');
         tabs.id = 'post-feed-tabs';
         tabs.className = 'post-feed-tabs';
-        mainContainer.insertBefore(tabs, mainContainer.firstChild);
+        const leftCol = mainContainer.querySelector('.community-col-left');
+        const createBoxContainer = mainContainer.querySelector('#create-post-box-container');
+        if (leftCol && createBoxContainer && createBoxContainer.parentNode === leftCol) {
+            leftCol.insertBefore(tabs, createBoxContainer.nextSibling);
+        } else if (leftCol) {
+            leftCol.insertBefore(tabs, leftCol.firstChild);
+        } else {
+            mainContainer.appendChild(tabs);
+        }
     }
     return tabs;
 }
@@ -5956,12 +5964,12 @@ function updatePostFeedTabs() {
     if (!tabs) return;
     const movieCount = posts.filter(isMoviePost).length;
     const postsCount = posts.length - movieCount;
-    const counts = { all: posts.length, movies: movieCount, posts: postsCount };
+    const counts = { movies: movieCount, posts: postsCount };
     const defs = [
-        { key: 'all', icon: '✨', label: 'All' },
-        { key: 'movies', icon: '🎬', label: 'Movies' },
-        { key: 'posts', icon: '📝', label: 'Posts' }
+        { key: 'posts', icon: '📝', label: 'Posts' },
+        { key: 'movies', icon: '🎬', label: 'Movies' }
     ];
+    if (activePostTab !== 'posts' && activePostTab !== 'movies') activePostTab = 'posts';
     tabs.innerHTML = '';
     defs.forEach(def => {
         const btn = document.createElement('button');
@@ -5973,7 +5981,7 @@ function updatePostFeedTabs() {
         tabs.appendChild(btn);
     });
 }
-function switchPostTab(tab) { activePostTab = tab || 'all'; renderPosts(); }
+function switchPostTab(tab) { activePostTab = (tab === 'movies' || tab === 'posts') ? tab : 'posts'; renderPosts(); }
 
 function moviesHeroAction() {
     const moviePosts = posts.filter(isMoviePost);
@@ -6948,6 +6956,7 @@ function createPostsContainer() {
         <div class="community-layout">
             <div class="community-col community-col-left">
                 <div id="create-post-box-container" class="create-post-box-container"></div>
+                <div id="post-feed-tabs" class="post-feed-tabs"></div>
                 <div id="posts-container" class="posts-container"></div>
             </div>
             <div class="community-col community-col-right" id="movies-column"></div>
@@ -7167,8 +7176,9 @@ function renderPosts() {
 
     updatePostFeedTabs();
 
-    const showPosts = activePostTab === 'all' || activePostTab === 'posts';
-    const showMovies = activePostTab === 'all' || activePostTab === 'movies';
+    if (activePostTab !== 'posts' && activePostTab !== 'movies') activePostTab = 'posts';
+    const showPosts = activePostTab === 'posts';
+    const showMovies = activePostTab === 'movies';
 
     if (createBoxContainer) createBoxContainer.style.display = showPosts ? '' : 'none';
     postsContainer.style.display = showPosts ? '' : 'none';
@@ -7657,6 +7667,6 @@ const currentUserForInit = currentUserSession?.username;
 if (currentUserForInit) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); publishPresence(); }
 document.addEventListener('click', function (e) { if (e.target.tagName === 'IMG' && e.target.closest('.message')) openZoom(e.target.src); });
 // --- END OF JAVASCRIPT CODE ---
-</script>
+    </script>
 </body>
 </html>
