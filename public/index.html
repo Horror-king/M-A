@@ -1,4 +1,3 @@
-// --- CUT HERE ---
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5358,7 +5357,7 @@ if (typeof io === 'undefined') {
     window.io = function() { return { on: function() {}, emit: function() {}, connected: false, disconnect: function() {} }; };
 }
 
-// ===== Injected CSS: bubbles + post dropdown + paywall + purchase modal + movie feed + side-by-side layout =====
+// ===== Injected CSS: bubbles + post dropdown + paywall + purchase modal + movie feed + tabs =====
 (function injectFixStyles() {
     if (document.getElementById('fix-styles-v3')) return;
     const style = document.createElement('style');
@@ -5397,15 +5396,21 @@ if (typeof io === 'undefined') {
         .purchase-modal { animation: slideUpModal 0.25s ease-out; }
         .purchase-modal input:focus { outline: none; border-color: #4267B2 !important; box-shadow: 0 0 0 3px rgba(66,103,178,0.15); }
 
-        /* ===== Side-by-side community layout: Posts left, Movies right ===== */
-        .post-feed-tabs { display: none !important; }
+        /* ===== Community layout: Tabs + full-width feed/movies ===== */
         .main-chat-interface { min-height: 0 !important; }
         #posts { flex: 1 1 auto !important; min-height: 0 !important; max-height: none !important; overflow-y: auto !important; overflow-x: hidden !important; -webkit-overflow-scrolling: touch; box-sizing: border-box !important; padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px)) !important; }
         .posts-main-container { padding-bottom: 0 !important; width: 100%; box-sizing: border-box; }
-        .community-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 14px; align-items: start; width: 100%; box-sizing: border-box; padding-bottom: 20px; }
-        .community-col { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+        .post-feed-tabs { display: flex !important; gap: 8px; padding: 8px; background: #eef2f9; border-radius: 12px; margin: 0 0 12px; width: 100%; box-sizing: border-box; position: sticky; top: 0; z-index: 50; box-shadow: 0 2px 8px rgba(0,0,0,.05); }
+        .post-feed-tab { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px; border-radius: 10px; border: none; background: #ffffff; color: #1a1a2e; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; box-shadow: 0 1px 3px rgba(0,0,0,.06); transition: background .15s, color .15s, box-shadow .15s, transform .1s; white-space: nowrap; }
+        .post-feed-tab:active { transform: scale(.97); }
+        .post-feed-tab.active { background: linear-gradient(135deg, #4267B2, #5b7fd4); color: #ffffff; box-shadow: 0 4px 12px rgba(66,103,178,.35); }
+        .post-feed-tab .tab-count { background: rgba(0,0,0,.08); color: inherit; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 800; min-width: 18px; text-align: center; }
+        .post-feed-tab.active .tab-count { background: rgba(255,255,255,.25); color: #ffffff; }
+        .community-layout { display: flex; flex-direction: column; gap: 14px; align-items: stretch; width: 100%; box-sizing: border-box; padding-bottom: 20px; }
+        .community-col { min-width: 0; display: flex; flex-direction: column; gap: 12px; width: 100%; }
         .community-col-left .create-post-box { margin-bottom: 0; }
         .community-col-left .posts-list { display: flex; flex-direction: column; gap: 12px; }
+        .community-col-right { width: 100%; }
         .movies-section { overflow: visible !important; margin-bottom: 0 !important; }
         .movie-poster-video { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover; display: block; background: #000; pointer-events: none; }
         .movies-hero-art video { height: 130%; width: auto; max-width: none; object-fit: cover; border-radius: 18px; opacity: .85; filter: drop-shadow(0 12px 24px rgba(0,0,0,.5)); mask-image: linear-gradient(to left, rgba(0,0,0,1) 35%, rgba(0,0,0,0) 100%); -webkit-mask-image: linear-gradient(to left, rgba(0,0,0,1) 35%, rgba(0,0,0,0) 100%); }
@@ -5470,8 +5475,10 @@ if (typeof io === 'undefined') {
         .movie-viewer-body .movie-viewer-price { color: #fde68a; font-weight: 800; margin-top: 8px; display: block; }
 
         @media (max-width: 640px) {
-            .community-layout { grid-template-columns: 1fr !important; gap: 10px !important; }
+            .community-layout { gap: 10px !important; }
             .community-col { gap: 10px; }
+            .post-feed-tab { padding: 8px 6px; font-size: 12px; gap: 4px; }
+            .post-feed-tab .tab-count { font-size: 10px; padding: 1px 5px; }
             .movie-grid { grid-template-columns: 1fr !important; gap: 8px; }
             .movies-section { padding: 8px !important; border-radius: 12px !important; }
             .movies-hero { min-height: 90px !important; padding: 8px !important; gap: 4px !important; border-radius: 10px !important; }
@@ -5932,8 +5939,40 @@ function getPostPlayableMediaUrl(post) {
     return post.media_url || (post.media && post.media.url) || '';
 }
 
-function ensurePostFeedTabs() { return null; }
-function updatePostFeedTabs() { return; }
+function ensurePostFeedTabs() {
+    const mainContainer = document.querySelector('.posts-main-container');
+    if (!mainContainer) return null;
+    let tabs = mainContainer.querySelector('#post-feed-tabs');
+    if (!tabs) {
+        tabs = document.createElement('div');
+        tabs.id = 'post-feed-tabs';
+        tabs.className = 'post-feed-tabs';
+        mainContainer.insertBefore(tabs, mainContainer.firstChild);
+    }
+    return tabs;
+}
+function updatePostFeedTabs() {
+    const tabs = ensurePostFeedTabs();
+    if (!tabs) return;
+    const movieCount = posts.filter(isMoviePost).length;
+    const postsCount = posts.length - movieCount;
+    const counts = { all: posts.length, movies: movieCount, posts: postsCount };
+    const defs = [
+        { key: 'all', icon: '✨', label: 'All' },
+        { key: 'movies', icon: '🎬', label: 'Movies' },
+        { key: 'posts', icon: '📝', label: 'Posts' }
+    ];
+    tabs.innerHTML = '';
+    defs.forEach(def => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'post-feed-tab' + (activePostTab === def.key ? ' active' : '');
+        btn.dataset.tab = def.key;
+        btn.innerHTML = `<span>${def.icon}</span><span>${def.label}</span><span class="tab-count">${counts[def.key]}</span>`;
+        btn.onclick = () => switchPostTab(def.key);
+        tabs.appendChild(btn);
+    });
+}
 function switchPostTab(tab) { activePostTab = tab || 'all'; renderPosts(); }
 
 function moviesHeroAction() {
@@ -7126,75 +7165,87 @@ function renderPosts() {
     const moviePosts = posts.filter(isMoviePost).sort((a, b) => new Date(b.created_at || b.timestamp || 0) - new Date(a.created_at || a.timestamp || 0));
     const normalPosts = posts.filter(p => !isMoviePost(p)).sort((a, b) => new Date(b.created_at || b.timestamp || 0) - new Date(a.created_at || a.timestamp || 0));
 
-    postsContainer.innerHTML = '';
-    if (moviesColumn) moviesColumn.innerHTML = '';
+    updatePostFeedTabs();
 
-    if (normalPosts.length > 0) {
-        const postsList = document.createElement('div');
-        postsList.id = 'posts-list';
-        postsList.className = 'posts-list';
-        normalPosts.forEach(p => postsList.appendChild(createPostElement(p)));
-        postsContainer.appendChild(postsList);
-    } else {
-        const empty = document.createElement('div');
-        empty.className = 'no-posts-message';
-        empty.innerHTML = '<i class="far fa-comment-dots"></i><p>No posts yet. Share what\'s on your mind!</p>';
-        postsContainer.appendChild(empty);
+    const showPosts = activePostTab === 'all' || activePostTab === 'posts';
+    const showMovies = activePostTab === 'all' || activePostTab === 'movies';
+
+    if (createBoxContainer) createBoxContainer.style.display = showPosts ? '' : 'none';
+    postsContainer.style.display = showPosts ? '' : 'none';
+    if (moviesColumn) moviesColumn.style.display = showMovies ? '' : 'none';
+
+    postsContainer.innerHTML = '';
+    if (showPosts) {
+        if (normalPosts.length > 0) {
+            const postsList = document.createElement('div');
+            postsList.id = 'posts-list';
+            postsList.className = 'posts-list';
+            normalPosts.forEach(p => postsList.appendChild(createPostElement(p)));
+            postsContainer.appendChild(postsList);
+        } else {
+            const empty = document.createElement('div');
+            empty.className = 'no-posts-message';
+            empty.innerHTML = '<i class="far fa-comment-dots"></i><p>No posts yet. Share what\'s on your mind!</p>';
+            postsContainer.appendChild(empty);
+        }
     }
 
     if (moviesColumn) {
-        const moviesSection = document.createElement('div');
-        moviesSection.id = 'movies-section';
-        moviesSection.className = 'movies-section';
+        moviesColumn.innerHTML = '';
+        if (showMovies) {
+            const moviesSection = document.createElement('div');
+            moviesSection.id = 'movies-section';
+            moviesSection.className = 'movies-section';
 
-        if (moviePosts.length === 0) {
-            moviesSection.innerHTML = `<div class="movies-empty"><i class="fas fa-film"></i><p>No movies posted yet. Admin can create a movie post with a title and price.</p></div>`;
-        } else {
-            const featured = moviePosts[0];
-            const heroPoster = getPostPosterUrl(featured);
-            const heroIsVideo = isPostVideo(featured);
-            let heroArtHtml = '';
-            if (heroPoster) {
-                if (heroIsVideo) {
-                    heroArtHtml = `<video src="${escapeHtml(heroPoster)}#t=0.1" muted playsinline preload="metadata" onerror="this.style.display='none';this.insertAdjacentHTML('afterend','<div class=\\'movies-hero-art-fallback\\'>🎬</div>')"></video>`;
-                } else {
-                    heroArtHtml = `<img src="${escapeHtml(heroPoster)}" alt="Featured movie" onerror="this.style.display='none';this.insertAdjacentHTML('afterend','<div class=\\'movies-hero-art-fallback\\'>🎬</div>')">`;
-                }
+            if (moviePosts.length === 0) {
+                moviesSection.innerHTML = `<div class="movies-empty"><i class="fas fa-film"></i><p>No movies posted yet. Admin can create a movie post with a title and price.</p></div>`;
             } else {
-                heroArtHtml = `<div class="movies-hero-art-fallback">🎬</div>`;
-            }
-            const heroHtml = `
-                <div class="movies-hero">
-                    <div class="movies-hero-text">
-                        <div class="movies-hero-kicker">🎬 MOVIEHUB</div>
-                        <h2 class="movies-hero-title">Top Movies<br><span>At Your Fingertips</span></h2>
-                        <p class="movies-hero-sub">Buy, Download & Watch Anytime, Anywhere!</p>
-                        <button class="movies-hero-btn" onclick="moviesHeroAction()"><i class="fas fa-shopping-cart"></i> Buy Now →</button>
+                const featured = moviePosts[0];
+                const heroPoster = getPostPosterUrl(featured);
+                const heroIsVideo = isPostVideo(featured);
+                let heroArtHtml = '';
+                if (heroPoster) {
+                    if (heroIsVideo) {
+                        heroArtHtml = `<video src="${escapeHtml(heroPoster)}#t=0.1" muted playsinline preload="metadata" onerror="this.style.display='none';this.insertAdjacentHTML('afterend','<div class=\\'movies-hero-art-fallback\\'>🎬</div>')"></video>`;
+                    } else {
+                        heroArtHtml = `<img src="${escapeHtml(heroPoster)}" alt="Featured movie" onerror="this.style.display='none';this.insertAdjacentHTML('afterend','<div class=\\'movies-hero-art-fallback\\'>🎬</div>')">`;
+                    }
+                } else {
+                    heroArtHtml = `<div class="movies-hero-art-fallback">🎬</div>`;
+                }
+                const heroHtml = `
+                    <div class="movies-hero">
+                        <div class="movies-hero-text">
+                            <div class="movies-hero-kicker">🎬 MOVIEHUB</div>
+                            <h2 class="movies-hero-title">Top Movies<br><span>At Your Fingertips</span></h2>
+                            <p class="movies-hero-sub">Buy, Download & Watch Anytime, Anywhere!</p>
+                            <button class="movies-hero-btn" onclick="moviesHeroAction()"><i class="fas fa-shopping-cart"></i> Buy Now →</button>
+                        </div>
+                        <div class="movies-hero-art">${heroArtHtml}</div>
                     </div>
-                    <div class="movies-hero-art">${heroArtHtml}</div>
-                </div>
-            `;
-            const categoriesHtml = `
-                <div class="movie-categories">
-                    <div class="movie-category-chip"><span class="cat-icon">🎭</span>Action</div>
-                    <div class="movie-category-chip"><span class="cat-icon">😂</span>Comedy</div>
-                    <div class="movie-category-chip"><span class="cat-icon">🎭</span>Drama</div>
-                    <div class="movie-category-chip"><span class="cat-icon">🚀</span>Sci-Fi</div>
-                    <div class="movie-category-chip"><span class="cat-icon">👻</span>Horror</div>
-                    <div class="movie-category-chip"><span class="cat-icon">🎮</span>Animation</div>
-                    <div class="movie-category-chip"><span class="cat-icon">🕵️</span>Thriller</div>
-                    <div class="movie-category-chip"><span class="cat-icon">⋯</span>More</div>
-                </div>
-            `;
-            const headerHtml = `<div class="movies-section-header"><h3 class="movies-section-title">🔥 Trending Movies</h3><button class="movies-see-all" onclick="moviesHeroAction()">See All →</button></div>`;
-            moviesSection.innerHTML = heroHtml + categoriesHtml + headerHtml;
+                `;
+                const categoriesHtml = `
+                    <div class="movie-categories">
+                        <div class="movie-category-chip"><span class="cat-icon">🎭</span>Action</div>
+                        <div class="movie-category-chip"><span class="cat-icon">😂</span>Comedy</div>
+                        <div class="movie-category-chip"><span class="cat-icon">🎭</span>Drama</div>
+                        <div class="movie-category-chip"><span class="cat-icon">🚀</span>Sci-Fi</div>
+                        <div class="movie-category-chip"><span class="cat-icon">👻</span>Horror</div>
+                        <div class="movie-category-chip"><span class="cat-icon">🎮</span>Animation</div>
+                        <div class="movie-category-chip"><span class="cat-icon">🕵️</span>Thriller</div>
+                        <div class="movie-category-chip"><span class="cat-icon">⋯</span>More</div>
+                    </div>
+                `;
+                const headerHtml = `<div class="movies-section-header"><h3 class="movies-section-title">🔥 Trending Movies</h3><button class="movies-see-all" onclick="moviesHeroAction()">See All →</button></div>`;
+                moviesSection.innerHTML = heroHtml + categoriesHtml + headerHtml;
 
-            const grid = document.createElement('div');
-            grid.className = 'movie-grid';
-            moviePosts.forEach(p => grid.appendChild(createMovieCard(p)));
-            moviesSection.appendChild(grid);
+                const grid = document.createElement('div');
+                grid.className = 'movie-grid';
+                moviePosts.forEach(p => grid.appendChild(createMovieCard(p)));
+                moviesSection.appendChild(grid);
+            }
+            moviesColumn.appendChild(moviesSection);
         }
-        moviesColumn.appendChild(moviesSection);
     }
 
     if (pendingPostId) {
