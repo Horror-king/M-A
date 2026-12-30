@@ -5513,6 +5513,180 @@ if (typeof io === 'undefined') {
     (document.head || document.documentElement).appendChild(style);
 })();
 
+// ===== MovieHub marketplace styles (scoped .mh-*) =====
+(function injectMovieHubStyles() {
+    if (document.getElementById('moviehub-styles-v1')) return;
+    const style = document.createElement('style');
+    style.id = 'moviehub-styles-v1';
+    style.textContent = `
+        .mh-app { background: #0B0B12; color: #F5F5FA; border-radius: 16px; padding: 12px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; box-sizing: border-box; width: 100%; max-width: 100%; overflow: hidden; margin-bottom: 16px; }
+        .mh-app *, .mh-app *::before, .mh-app *::after { box-sizing: border-box; }
+        .mh-app button, .mh-app input { font-family: inherit; }
+
+        .mh-header { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+        .mh-topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .mh-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+        .mh-brand-mark { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg,#7C3AED,#5B21B6); display: flex; align-items: center; justify-content: center; color: #fff; flex: 0 0 auto; }
+        .mh-brand-name { font-size: 17px; font-weight: 800; letter-spacing: -.2px; line-height: 1.05; white-space: nowrap; }
+        .mh-brand-name span { color: #A78BFA; }
+        .mh-brand-sub { font-size: 9.5px; color: #8E8EA6; letter-spacing: .2px; white-space: nowrap; }
+        .mh-actions { display: flex; align-items: center; gap: 6px; }
+        .mh-icon-btn { position: relative; width: 36px; height: 36px; border-radius: 10px; border: 1px solid #23233A; background: #14141F; color: #C9C9DC; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: background .15s, border-color .15s, color .15s; }
+        .mh-icon-btn:hover { background: #1C1C2B; border-color: #34345A; color: #fff; }
+        .mh-badge { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: #7C3AED; color: #fff; font-size: 10px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; border: 2px solid #0B0B12; }
+        .mh-search { display: flex; align-items: center; gap: 8px; background: #14141F; border: 1px solid #23233A; border-radius: 10px; padding: 0 10px; height: 38px; }
+        .mh-search svg { color: #8E8EA6; flex: 0 0 auto; }
+        .mh-search input { flex: 1; min-width: 0; background: transparent; border: none; outline: none; color: #F5F5FA; font-size: 13px; }
+        .mh-search input::placeholder { color: #7C7C96; }
+        .mh-search input::-webkit-search-cancel-button { display: none; }
+        .mh-search-clear { background: transparent; border: none; color: #8E8EA6; cursor: pointer; padding: 2px; display: none; align-items: center; justify-content: center; }
+
+        .mh-hero { position: relative; height: 160px; border-radius: 14px; overflow: hidden; border: 1px solid #262638; margin-bottom: 12px; background: #111; }
+        .mh-hero-bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
+        .mh-hero-overlay { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8,8,14,.96) 0%, rgba(8,8,14,.82) 42%, rgba(8,8,14,.25) 75%, rgba(8,8,14,.35) 100%); }
+        .mh-hero-content { position: relative; z-index: 2; height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 14px; max-width: 72%; }
+        .mh-hero-kicker { display: inline-flex; width: max-content; align-items: center; gap: 5px; font-size: 9px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: #C4B5FD; background: rgba(124,58,237,.18); border: 1px solid rgba(124,58,237,.4); padding: 3px 8px; border-radius: 999px; margin-bottom: 7px; }
+        .mh-hero-title { font-size: 19px; line-height: 1.12; font-weight: 800; margin: 0 0 5px; letter-spacing: -.3px; }
+        .mh-hero-sub { font-size: 11.5px; color: #B8B8CC; margin: 0 0 10px; }
+        .mh-hero-btn { width: max-content; border: none; background: #7C3AED; color: #fff; font-weight: 700; font-size: 12px; padding: 8px 14px; border-radius: 9px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background .15s, transform .1s; }
+        .mh-hero-btn:hover { background: #8B5CF6; }
+        .mh-hero-art { position: absolute; right: -18px; top: -10px; bottom: -10px; width: 46%; display: flex; align-items: center; justify-content: flex-end; z-index: 1; pointer-events: none; }
+        .mh-hero-art img { height: 112%; width: auto; max-width: none; object-fit: cover; border-radius: 14px; transform: rotate(3deg); box-shadow: 0 12px 30px rgba(0,0,0,.6); mask-image: linear-gradient(to left, rgba(0,0,0,1) 45%, rgba(0,0,0,0) 100%); -webkit-mask-image: linear-gradient(to left, rgba(0,0,0,1) 45%, rgba(0,0,0,0) 100%); }
+
+        .mh-cats { display: flex; gap: 7px; overflow-x: auto; padding: 2px 2px 8px; margin: 0 -2px 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+        .mh-cats::-webkit-scrollbar { display: none; }
+        .mh-cat { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 999px; background: #14141F; border: 1px solid #23233A; color: #B8B8CC; font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: all .15s; }
+        .mh-cat svg { width: 14px; height: 14px; flex: 0 0 auto; }
+        .mh-cat.active { background: rgba(124,58,237,.18); border-color: #7C3AED; color: #E9E2FF; }
+        .mh-cat.active svg { color: #A78BFA; }
+
+        .mh-section { margin-bottom: 16px; }
+        .mh-section:last-child { margin-bottom: 0; }
+        .mh-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 9px; }
+        .mh-section-title { display: flex; align-items: center; gap: 7px; font-size: 14.5px; font-weight: 800; margin: 0; letter-spacing: -.1px; min-width: 0; }
+        .mh-section-title svg { color: #A78BFA; flex: 0 0 auto; }
+        .mh-see-all { background: transparent; border: none; color: #A78BFA; font-size: 11.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; padding: 4px 2px; white-space: nowrap; }
+        .mh-see-all:hover { color: #C4B5FD; }
+
+        .mh-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 11px; width: 100%; }
+        .mh-card { position: relative; background: #14141F; border: 1px solid #23233A; border-radius: 10px; display: flex; flex-direction: column; min-width: 0; cursor: pointer; transition: border-color .15s, transform .15s, box-shadow .15s; overflow: visible; }
+        .mh-card:hover { border-color: #3A3A5C; transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,.35); }
+        .mh-card.mh-menu-open { z-index: 60; }
+        .mh-poster { position: relative; aspect-ratio: 2 / 3; background: #0F0F18; overflow: hidden; width: 100%; border-radius: 9px 9px 0 0; }
+        .mh-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .mh-poster-top { position: absolute; top: 6px; left: 6px; display: flex; gap: 4px; z-index: 2; pointer-events: none; }
+        .mh-pill { display: inline-flex; align-items: center; gap: 3px; background: rgba(8,8,14,.72); backdrop-filter: blur(6px); color: #E9E2FF; font-size: 9px; font-weight: 700; padding: 3px 6px; border-radius: 6px; border: 1px solid rgba(255,255,255,.1); }
+        .mh-pill.premium { color: #FDE68A; border-color: rgba(253,230,138,.25); }
+        .mh-pill.owned { color: #86EFAC; border-color: rgba(134,239,172,.25); }
+        .mh-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.15); z-index: 2; }
+        .mh-progress i { display: block; height: 100%; background: #7C3AED; }
+        .mh-card-menu { position: absolute; top: 6px; right: 6px; z-index: 30; }
+        .mh-card-menu > .mh-icon-btn { width: 28px; height: 28px; border-radius: 8px; background: rgba(8,8,14,.65); border-color: rgba(255,255,255,.08); color: #fff; backdrop-filter: blur(6px); }
+        .mh-card-menu .post-dropdown { right: 0; top: 32px; min-width: 158px; border-radius: 10px; border-color: #2A2A40; background: #1A1A27; box-shadow: 0 12px 30px rgba(0,0,0,.55); padding: 4px 0; }
+        .mh-card-menu .post-dropdown button { color: #E5E5F2; font-size: 12.5px; padding: 9px 12px; gap: 8px; }
+        .mh-card-menu .post-dropdown button svg { flex: 0 0 auto; }
+        .mh-card-menu .post-dropdown button:hover { background: #252538; }
+        .mh-card-menu .post-dropdown button.delete-btn { color: #F87171; }
+        .mh-card-menu .post-dropdown button.privacy-btn { color: #A78BFA; }
+
+        .mh-card-body { padding: 8px 8px 9px; display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 0; }
+        .mh-card-title { font-size: 12.5px; font-weight: 700; line-height: 1.25; color: #F5F5FA; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 31px; }
+        .mh-card-meta { display: flex; align-items: center; gap: 5px; font-size: 10px; color: #8E8EA6; white-space: nowrap; overflow: hidden; }
+        .mh-dot { width: 2px; height: 2px; border-radius: 50%; background: #56566E; flex: 0 0 auto; }
+        .mh-card-rating { display: flex; align-items: center; gap: 3px; font-size: 10.5px; color: #FBBF24; font-weight: 700; }
+        .mh-card-rating span { color: #8E8EA6; font-weight: 500; }
+        .mh-card-price-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 1px; }
+        .mh-price { font-size: 12px; font-weight: 800; color: #fff; white-space: nowrap; }
+        .mh-price.free { color: #86EFAC; }
+        .mh-card-actions { display: flex; gap: 5px; margin-top: auto; padding-top: 4px; }
+        .mh-btn { border: none; border-radius: 8px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; transition: filter .15s, background .15s; white-space: nowrap; }
+        .mh-btn-buy { flex: 1; height: 30px; padding: 0 6px; font-size: 10.5px; background: #7C3AED; color: #fff; }
+        .mh-btn-buy:hover { filter: brightness(1.1); }
+        .mh-btn-buy.owned { background: #166534; color: #DCFCE7; }
+        .mh-btn-buy.free { background: #0369A1; color: #E0F2FE; }
+        .mh-btn-trailer { flex: 0 0 auto; width: 30px; height: 30px; padding: 0; background: #1C1C2B; color: #C9C9DC; border: 1px solid #2A2A40; }
+        .mh-btn-trailer:hover { background: #252538; color: #fff; }
+
+        .mh-skel-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 11px; }
+        .mh-skel-card { background: #14141F; border: 1px solid #23233A; border-radius: 10px; overflow: hidden; }
+        .mh-skel-poster { aspect-ratio: 2 / 3; background: linear-gradient(100deg,#161622 20%,#1F1F30 40%,#161622 60%); background-size: 200% 100%; animation: mhShimmer 1.4s infinite linear; }
+        .mh-skel-line { height: 9px; border-radius: 5px; background: #1F1F30; margin: 8px 8px 0; }
+        .mh-skel-line.short { width: 55%; }
+        .mh-skel-line.btn { height: 28px; border-radius: 8px; margin: 10px 8px 9px; }
+        @keyframes mhShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+        .mh-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 26px 16px; background: #12121C; border: 1px dashed #2A2A40; border-radius: 12px; max-width: 340px; margin: 8px auto 4px; }
+        .mh-empty svg { color: #5B5B7A; margin-bottom: 8px; }
+        .mh-empty-title { font-size: 13px; font-weight: 700; margin: 0 0 3px; }
+        .mh-empty-sub { font-size: 11px; color: #8E8EA6; margin: 0 0 10px; }
+        .mh-empty .mh-btn { height: 34px; padding: 0 12px; font-size: 11.5px; }
+
+        .mh-details-overlay { position: fixed; inset: 0; z-index: 9000; background: rgba(4,4,10,.82); backdrop-filter: blur(4px); display: flex; align-items: stretch; justify-content: center; animation: mhFade .2s ease-out; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0; }
+        @keyframes mhFade { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes mhSlideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        .mh-details { width: 100%; max-width: 720px; margin: auto; background: #0B0B12; color: #F5F5FA; overflow: hidden; min-height: 100%; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.6); animation: mhSlideUp .25s ease-out; }
+        @media (min-width: 640px) { .mh-details-overlay { padding: 24px; align-items: center; } .mh-details { border-radius: 16px; border: 1px solid #23233A; min-height: 0; max-height: 92vh; overflow-y: auto; } }
+        .mh-details-backdrop { position: relative; height: 190px; background-size: cover; background-position: center; flex: 0 0 auto; }
+        .mh-details-backdrop::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, #0B0B12 2%, rgba(11,11,18,.25) 60%, rgba(11,11,18,.55) 100%); }
+        .mh-details-topbar { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 3; display: flex; justify-content: space-between; align-items: center; }
+        .mh-details-topbar .mh-icon-btn { background: rgba(8,8,14,.6); border-color: rgba(255,255,255,.12); color: #fff; backdrop-filter: blur(6px); width: 34px; height: 34px; border-radius: 50%; }
+        .mh-details-main { position: relative; z-index: 2; margin-top: -72px; padding: 0 12px 20px; display: flex; gap: 12px; align-items: flex-end; }
+        .mh-details-poster { width: 92px; flex: 0 0 auto; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; border: 1px solid rgba(255,255,255,.14); box-shadow: 0 10px 26px rgba(0,0,0,.5); background: #14141F; }
+        .mh-details-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .mh-details-headinfo { min-width: 0; padding-bottom: 2px; flex: 1; }
+        .mh-details-title { font-size: 18px; font-weight: 800; line-height: 1.15; margin: 0 0 5px; letter-spacing: -.3px; }
+        .mh-details-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: #A6A6BD; }
+        .mh-meta-chip { display: inline-flex; align-items: center; gap: 4px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08); padding: 3px 7px; border-radius: 6px; }
+        .mh-details-body { padding: 0 12px 22px; display: flex; flex-direction: column; gap: 14px; }
+        .mh-price-row-details { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #12121C; border: 1px solid #23233A; border-radius: 12px; padding: 10px 12px; }
+        .mh-price-big { font-size: 19px; font-weight: 800; }
+        .mh-price-big small { font-size: 10px; color: #8E8EA6; font-weight: 600; display: block; margin-bottom: 2px; letter-spacing: .4px; text-transform: uppercase; }
+        .mh-details-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+        .mh-details-btns .mh-btn { height: 38px; padding: 0 14px; font-size: 12.5px; border-radius: 10px; }
+        .mh-btn-primary { background: #7C3AED; color: #fff; flex: 1; min-width: 130px; }
+        .mh-btn-primary:hover { background: #8B5CF6; }
+        .mh-btn-primary.owned { background: #166534; color: #DCFCE7; }
+        .mh-btn-primary.free { background: #0369A1; color: #E0F2FE; }
+        .mh-btn-secondary { background: #1C1C2B; color: #D9D9EA; border: 1px solid #2A2A40; }
+        .mh-btn-secondary:hover { background: #252538; }
+        .mh-details-desc { font-size: 12.5px; line-height: 1.55; color: #B9B9CE; margin: 0; }
+        .mh-details-section-title { font-size: 12px; font-weight: 800; letter-spacing: .2px; margin: 0 0 7px; color: #E5E5F2; display: flex; align-items: center; gap: 6px; }
+        .mh-trailer { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid #23233A; background: #000; aspect-ratio: 16 / 9; }
+        .mh-trailer video { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .mh-trailer-placeholder { position: absolute; inset: 0; background: linear-gradient(135deg,#151526,#0C0C14); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #8E8EA6; font-size: 11px; text-align: center; padding: 12px; }
+        .mh-play-circle { width: 44px; height: 44px; border-radius: 50%; background: rgba(124,58,237,.2); border: 1px solid rgba(124,58,237,.5); display: flex; align-items: center; justify-content: center; color: #C4B5FD; }
+        .mh-seller { display: flex; align-items: center; gap: 10px; background: #12121C; border: 1px solid #23233A; border-radius: 12px; padding: 10px 12px; }
+        .mh-seller-avatar { width: 36px; height: 36px; border-radius: 50%; background: #1F1F30; display: flex; align-items: center; justify-content: center; color: #A78BFA; flex: 0 0 auto; overflow: hidden; }
+        .mh-seller-avatar img { width: 100%; height: 100%; object-fit: cover; }
+        .mh-seller-name { font-size: 12.5px; font-weight: 700; display: flex; align-items: center; gap: 5px; }
+        .mh-verified { display: inline-flex; align-items: center; gap: 2px; font-size: 9px; font-weight: 700; color: #86EFAC; background: rgba(22,101,52,.25); border: 1px solid rgba(134,239,172,.25); padding: 1px 5px; border-radius: 999px; }
+        .mh-seller-sub { font-size: 10.5px; color: #8E8EA6; margin-top: 1px; }
+
+        .mh-sheet-overlay { position: fixed; inset: 0; z-index: 9500; background: rgba(4,4,10,.8); backdrop-filter: blur(4px); display: flex; align-items: flex-end; justify-content: center; animation: mhFade .18s ease-out; }
+        @media (min-width: 560px) { .mh-sheet-overlay { align-items: center; padding: 20px; } }
+        .mh-sheet { width: 100%; max-width: 520px; background: #0B0B12; color: #F5F5FA; border-radius: 16px 16px 0 0; border: 1px solid #23233A; max-height: 82vh; overflow-y: auto; animation: mhSlideUp .22s ease-out; padding-bottom: env(safe-area-inset-bottom, 0px); }
+        @media (min-width: 560px) { .mh-sheet { border-radius: 16px; } }
+        .mh-sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 10px; position: sticky; top: 0; background: #0B0B12; z-index: 2; border-bottom: 1px solid #1C1C2B; }
+        .mh-sheet-title { font-size: 15px; font-weight: 800; margin: 0; display: flex; align-items: center; gap: 7px; }
+        .mh-sheet-body { padding: 12px 14px 16px; }
+        .mh-cart-item { display: flex; gap: 10px; padding: 10px; background: #12121C; border: 1px solid #23233A; border-radius: 10px; margin-bottom: 8px; align-items: center; width: 100%; }
+        .mh-cart-thumb { width: 46px; height: 69px; border-radius: 6px; overflow: hidden; background: #1B1B29; flex: 0 0 auto; }
+        .mh-cart-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .mh-cart-info { flex: 1; min-width: 0; }
+        .mh-cart-title { font-size: 12.5px; font-weight: 700; margin: 0 0 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mh-cart-sub { font-size: 10.5px; color: #8E8EA6; }
+        .mh-cart-price { font-size: 12.5px; font-weight: 800; margin-top: 4px; }
+        .mh-cart-remove { background: transparent; border: none; color: #8E8EA6; cursor: pointer; padding: 6px; }
+        .mh-cart-total { display: flex; justify-content: space-between; align-items: center; padding: 12px 2px 4px; font-size: 13px; font-weight: 700; border-top: 1px solid #1C1C2B; margin-top: 4px; }
+        .mh-sheet-empty { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 26px 10px; color: #8E8EA6; font-size: 12px; gap: 8px; }
+        .mh-sheet-empty svg { color: #4B4B68; }
+
+        @media (min-width: 560px) { .mh-grid, .mh-skel-grid { grid-template-columns: repeat(3, minmax(0,1fr)); } }
+        @media (min-width: 900px) { .mh-grid, .mh-skel-grid { grid-template-columns: repeat(4, minmax(0,1fr)); } }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+})();
+
 const SUPABASE_URL = 'https://rqissetffrnkfzfgsngm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJxaXNzZXRmZnJua2Z6ZmdzbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkxNzU2NzIsImV4cCI6MjA3NDc1MTY3Mn0.6tCuI4yhn3EXlua9na4kkgMqX6PL00GxjEuY0QG2bTg';
 
@@ -5863,6 +6037,9 @@ function showContainer(containerId) {
 }
 
 let posts = [], lastUpdateTimestamp = null, currentPostMedia = [], activePostTab = 'posts';
+let postsLoaded = false;
+let mhState = { view: 'home', section: null, category: 'all', search: '', sort: 'popular' };
+let mhLastSig = '';
 
 function normalizePost(post) {
     if (!post) return post;
@@ -5983,18 +6160,10 @@ function updatePostFeedTabs() {
 }
 function switchPostTab(tab) { activePostTab = (tab === 'movies' || tab === 'posts') ? tab : 'posts'; renderPosts(); }
 
-function moviesHeroAction() {
-    const moviePosts = posts.filter(isMoviePost);
-    const firstLocked = moviePosts.find(p => p.locked && Number(p.price || 0) > 0 && !p.hasAccess);
-    if (firstLocked) { openPurchaseModal(firstLocked.id, firstLocked.price); return; }
-    const col = document.getElementById('movies-column') || document.getElementById('movies-section');
-    if (col) col.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
 function closeMovieViewer() { document.querySelectorAll('.movie-viewer-overlay').forEach(el => el.remove()); }
 
 function openMovieViewer(postId) {
-    const rawPost = posts.find(p => p.id === postId);
+    const rawPost = posts.find(p => String(p.id) === String(postId));
     if (!rawPost) return showError('Movie not found');
     const p = normalizePost(rawPost);
     const isPaywalled = p.locked && Number(p.price || 0) > 0 && !p.hasAccess;
@@ -6016,13 +6185,13 @@ function openMovieViewer(postId) {
             mediaHtml = `<div class="movie-viewer-media"><img src="${escapeHtml(src)}" alt="${escapeHtml(title)}" onclick="openZoom(this.src)"></div>`;
         }
     } else {
-        mediaHtml = `<div class="movie-viewer-media" style="padding:40px;background:linear-gradient(135deg,#3b1d6e,#1a0b2e);font-size:56px;">🎬</div>`;
+        mediaHtml = `<div class="movie-viewer-media" style="padding:40px;background:linear-gradient(135deg,#14141F,#0B0B12);color:#A78BFA;">${mhSvg('film', 54)}</div>`;
     }
 
     overlay.innerHTML = `
         <div class="movie-viewer-modal" onclick="event.stopPropagation()">
             <div class="movie-viewer-header">
-                <h3 class="movie-viewer-title">🎬 ${escapeHtml(title)}</h3>
+                <h3 class="movie-viewer-title">${mhSvg('film', 15)} ${escapeHtml(title)}</h3>
                 <button class="movie-viewer-close" onclick="closeMovieViewer()"><i class="fas fa-times"></i></button>
             </div>
             ${mediaHtml}
@@ -6038,73 +6207,6 @@ function openMovieViewer(postId) {
     `;
     overlay.addEventListener('click', function(e) { if (e.target === overlay) closeMovieViewer(); });
     document.body.appendChild(overlay);
-}
-
-function handleMovieCardClick(event, postId) {
-    if (event) event.stopPropagation();
-    const rawPost = posts.find(p => p.id === postId);
-    if (!rawPost) return;
-    const p = normalizePost(rawPost);
-    const isPaywalled = p.locked && Number(p.price || 0) > 0 && !p.hasAccess;
-    if (isPaywalled) openPurchaseModal(p.id, p.price);
-    else openMovieViewer(p.id);
-}
-
-function createMovieCard(post) {
-    const p = normalizePost(post);
-    const isPaywalled = p.locked && Number(p.price || 0) > 0 && !p.hasAccess;
-    const title = p.movie_title || (p.content ? String(p.content).trim().substring(0, 40) : 'Untitled Movie');
-    const posterUrl = getPostPosterUrl(p);
-    const isVideo = isPostVideo(p);
-    const likesCount = p.likes_count || 0;
-    const currentUsername = currentUserSession?.username;
-    const isAuthor = currentUsername === p.author;
-    const isAdmin = currentUsername === 'Admin0';
-
-    let menuItems = '';
-    if (isAuthor || isAdmin) menuItems += `<button class="delete-btn" onclick="event.stopPropagation(); deletePost('${p.id}')"><i class="fas fa-trash"></i> Delete</button>`;
-    if (isAuthor) {
-        const visibility = p.visibility || 'public';
-        const privacyText = visibility === 'private' ? 'Make Public' : 'Make Private';
-        menuItems += `<button class="privacy-btn" onclick="event.stopPropagation(); togglePostPrivacy('${p.id}', '${visibility}')"><i class="fas fa-${visibility === 'private' ? 'globe' : 'lock'}"></i> ${privacyText}</button>`;
-    }
-
-    const card = document.createElement('div');
-    card.className = 'movie-card';
-    card.dataset.postId = p.id;
-    card.onclick = (e) => handleMovieCardClick(e, p.id);
-
-    const btnHtml = isPaywalled
-        ? `<button class="movie-buy-btn" onclick="event.stopPropagation(); openPurchaseModal('${p.id}', ${p.price})"><i class="fas fa-shopping-cart"></i> Buy Now</button>`
-        : `<button class="movie-buy-btn ${p.locked ? 'unlocked' : 'free'}" onclick="event.stopPropagation(); openMovieViewer('${p.id}')"><i class="fas fa-play"></i> ${p.locked ? 'Watch' : 'Watch Free'}</button>`;
-
-    let posterMedia = '';
-    if (posterUrl) {
-        if (isVideo) {
-            posterMedia = `<video class="movie-poster-video" src="${escapeHtml(posterUrl)}#t=0.1" muted playsinline preload="metadata" onerror="this.style.display='none';var f=this.parentNode.querySelector('.movie-poster-fallback');if(f)f.style.display='flex';"></video>`;
-        } else {
-            posterMedia = `<img src="${escapeHtml(posterUrl)}" alt="${escapeHtml(title)}" loading="lazy" onerror="this.style.display='none';var f=this.parentNode.querySelector('.movie-poster-fallback');if(f)f.style.display='flex';">`;
-        }
-    }
-
-    card.innerHTML = `
-        <div class="movie-poster">
-            <div class="movie-poster-fallback">🎬</div>
-            ${posterMedia}
-            ${p.locked && p.price > 0 ? `<span class="movie-badge">🔒 Premium</span>` : `<span class="movie-badge">🎬 Movie</span>`}
-            ${p.price > 0 ? `<span class="movie-badge price">KES ${p.price}</span>` : `<span class="movie-badge price">Free</span>`}
-            ${menuItems ? `<div class="movie-card-actions" onclick="event.stopPropagation()"><button class="post-menu-btn" onclick="event.stopPropagation(); togglePostMenu(this)"><i class="fas fa-ellipsis-v"></i></button><div class="post-dropdown">${menuItems}</div></div>` : ''}
-        </div>
-        <div class="movie-card-body">
-            <div class="movie-card-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
-            <div class="movie-card-meta">
-                <span class="movie-rating" onclick="event.stopPropagation(); likePost('${p.id}')" title="Like"><i class="fas fa-thumbs-up"></i> ${likesCount}</span>
-                <span class="movie-price">${p.price > 0 ? `KES ${p.price}` : 'Free'}</span>
-            </div>
-            ${btnHtml}
-        </div>
-    `;
-    return card;
 }
 
 function initializePosts() {
@@ -6126,12 +6228,13 @@ async function loadPosts() {
         if (response.ok) {
             const rawPosts = await response.json();
             posts = rawPosts.map(normalizePost);
+            postsLoaded = true;
             renderPosts();
             lastUpdateTimestamp = new Date().toISOString();
         } else loadPostsFromLocalStorage();
     } catch (error) { loadPostsFromLocalStorage(); }
 }
-function loadPostsFromLocalStorage() { const localPosts = JSON.parse(localStorage.getItem('messageMatePosts')) || []; if (localPosts.length > 0) { posts = localPosts.map(normalizePost); renderPosts(); showInfo('Using locally saved posts (server unavailable)'); } }
+function loadPostsFromLocalStorage() { const localPosts = JSON.parse(localStorage.getItem('messageMatePosts')) || []; postsLoaded = true; if (localPosts.length > 0) { posts = localPosts.map(normalizePost); renderPosts(); showInfo('Using locally saved posts (server unavailable)'); } else { renderPosts(); } }
 async function pollForPostUpdates() {
     try {
         const token = localStorage.getItem('auth_token');
@@ -6144,7 +6247,7 @@ async function pollForPostUpdates() {
             if (data.success && data.posts.length > 0) {
                 data.posts.forEach(updatedPost => {
                     const normalized = normalizePost(updatedPost);
-                    const existingIndex = posts.findIndex(p => p.id === normalized.id);
+                    const existingIndex = posts.findIndex(p => String(p.id) === String(normalized.id));
                     if (existingIndex >= 0) posts[existingIndex] = normalized; else posts.unshift(normalized);
                 });
                 renderPosts();
@@ -6763,14 +6866,14 @@ function initSupabaseRealtime() {
                 } catch (e) {}
             });
             supabasePublicChannel.on('broadcast', { event: 'clear_all_messages' }, () => { try { const c = document.getElementById('chat-container'); if (c) c.innerHTML = ''; messageContentCache = {}; saveMessageCache(); } catch (e) {} });
-            supabasePublicChannel.on('broadcast', { event: 'post_deleted' }, (env) => { try { const p = env && env.payload ? env.payload : env; const postId = (p && p.id) ? p.id : p; posts = posts.filter(x => x.id !== postId); renderPosts(); } catch (e) {} });
+            supabasePublicChannel.on('broadcast', { event: 'post_deleted' }, (env) => { try { const p = env && env.payload ? env.payload : env; const postId = (p && p.id) ? p.id : p; posts = posts.filter(x => String(x.id) !== String(postId)); renderPosts(); } catch (e) {} });
             supabasePublicChannel.on('broadcast', { event: 'post_visibility_changed' }, (env) => {
                 try {
                     const p = env && env.payload ? env.payload : env;
                     if (!p || !p.id) return;
                     const currentUsername = currentUserSession?.username;
                     if ((p.visibility || 'public') === 'private' && p.author_username !== currentUsername && currentUsername !== 'Admin0') {
-                        posts = posts.filter(x => x.id !== p.id);
+                        posts = posts.filter(x => String(x.id) !== String(p.id));
                         renderPosts();
                     } else {
                         loadPosts();
@@ -6852,6 +6955,848 @@ function handleRealtimeUserStatus(data) {
         updateOnlineUsersList(onlineUsers);
     }
 }
+
+// =====================================================================
+// ===== MovieHub Marketplace ==========================================
+// =====================================================================
+
+const MH_GENRE_LIST = ['Action', 'Comedy', 'Drama', 'Sci-Fi', 'Horror', 'Animation', 'Thriller', 'Documentary'];
+const MH_GENRE_PALETTES = {
+    Action: ['#3B0D12', '#12060A', '#FF6B4A'],
+    Comedy: ['#3A2A06', '#120D02', '#FBBF24'],
+    Drama: ['#1B2048', '#070914', '#60A5FA'],
+    'Sci-Fi': ['#0B2A3A', '#040B12', '#22D3EE'],
+    Horror: ['#24102C', '#0A030D', '#C084FC'],
+    Animation: ['#0B2E2A', '#03100F', '#34D399'],
+    Thriller: ['#2A0B1A', '#0D0308', '#FB7185'],
+    Documentary: ['#1F2A12', '#090D05', '#A3E635']
+};
+const MH_CATEGORIES = [
+    { id: 'all', label: 'All', icon: 'grid' },
+    { id: 'Action', label: 'Action', icon: 'bolt' },
+    { id: 'Comedy', label: 'Comedy', icon: 'smile' },
+    { id: 'Drama', label: 'Drama', icon: 'masks' },
+    { id: 'Sci-Fi', label: 'Sci-Fi', icon: 'planet' },
+    { id: 'Horror', label: 'Horror', icon: 'moon' },
+    { id: 'Animation', label: 'Animation', icon: 'animation' },
+    { id: 'Thriller', label: 'Thriller', icon: 'eye' },
+    { id: 'Documentary', label: 'Documentary', icon: 'doc' }
+];
+const MH_SECTIONS = [
+    { key: 'continue', title: 'Continue Watching', icon: 'clockPlay', apply: (list) => list.filter(m => m.post.locked && m.price > 0 && m.post.hasAccess).sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)) },
+    { key: 'trending', title: 'Trending Movies', icon: 'trending', apply: (list) => list.slice().sort((a, b) => (b.likes - a.likes) || (b.rating - a.rating) || (new Date(b.created_at || 0) - new Date(a.created_at || 0))) },
+    { key: 'new', title: 'New Releases', icon: 'sparkles', apply: (list) => list.slice().sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)) },
+    { key: 'top', title: 'Top Rated', icon: 'topRated', apply: (list) => list.slice().sort((a, b) => (b.rating - a.rating) || (b.likes - a.likes)) },
+    {
+        key: 'recommended', title: 'Recommended for You', icon: 'compass',
+        apply: (list) => {
+            const uname = currentUserSession?.username || 'guest';
+            const owned = new Set(list.filter(m => m.post.locked && m.price > 0 && m.post.hasAccess).map(m => String(m.id)));
+            return list.filter(m => !owned.has(String(m.id))).slice().sort((a, b) => (mhHash(String(a.id) + uname) % 997) - (mhHash(String(b.id) + uname) % 997));
+        }
+    }
+];
+const MH_CART_KEY = 'mh_cart_v1';
+
+function mhSvg(name, size = 18, stroke = 1.8) {
+    const paths = {
+        logo: '<polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/>',
+        search: '<circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/>',
+        cart: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h2.5l2.2 11.2a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L21 7H6"/>',
+        ticket: '<path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4V8Z"/><line x1="14" y1="6" x2="14" y2="18" stroke-dasharray="2 2"/>',
+        filter: '<line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/>',
+        star: '<polygon points="12 3 14.7 8.6 20.8 9.4 16.3 13.6 17.5 19.7 12 16.7 6.5 19.7 7.7 13.6 3.2 9.4 9.3 8.6 12 3" fill="currentColor" stroke="none"/>',
+        play: '<polygon points="7 4 20 12 7 20 7 4" fill="currentColor" stroke="none"/>',
+        clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>',
+        calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/>',
+        chevronRight: '<polyline points="9 6 15 12 9 18"/>',
+        chevronLeft: '<polyline points="15 6 9 12 15 18"/>',
+        close: '<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>',
+        film: '<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="4" x2="7" y2="20"/><line x1="17" y1="4" x2="17" y2="20"/><line x1="3" y1="9" x2="7" y2="9"/><line x1="3" y1="15" x2="7" y2="15"/><line x1="17" y1="9" x2="21" y2="9"/><line x1="17" y1="15" x2="21" y2="15"/>',
+        plusCart: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h2.5l2.2 11.2a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.6L21 7H6"/><line x1="12" y1="9.5" x2="12" y2="13.5"/><line x1="10" y1="11.5" x2="14" y2="11.5"/>',
+        check: '<polyline points="5 12.5 10 17.5 19 7"/>',
+        lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+        globe: '<circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18Z"/>',
+        trending: '<polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/>',
+        sparkles: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3Z"/><path d="M19 14l.9 2.1 2.1.9-2.1.9L19 20l-.9-2.1-2.1-.9 2.1-.9L19 14Z"/>',
+        topRated: '<circle cx="12" cy="9" r="6"/><path d="M8.5 14 7 21l5-2.8L17 21l-1.5-7"/>',
+        compass: '<circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/>',
+        clockPlay: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 16 14"/>',
+        refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><polyline points="20 4 20 9 15 9"/>',
+        trash: '<polyline points="4 7 20 7"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/>',
+        shield: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/><polyline points="9 12 11 14 15 10"/>',
+        grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+        bolt: '<polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/>',
+        smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2.5 4 2.5 4-2.5 4-2.5"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/>',
+        masks: '<path d="M4 5h7v6a3.5 3.5 0 0 1-7 0V5Z"/><path d="M13 8h7v6a3.5 3.5 0 0 1-7 0V8Z"/>',
+        planet: '<circle cx="12" cy="12" r="5"/><ellipse cx="12" cy="12" rx="10" ry="3.5" transform="rotate(-25 12 12)"/>',
+        moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/>',
+        animation: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3Z"/><path d="M18 15l1 2.5L21.5 18.5 19 19.5 18 22l-1-2.5L14.5 18.5 17 17.5 18 15Z"/>',
+        eye: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+        doc: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><polyline points="14 3 14 8 19 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/>',
+        more: '<circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/>'
+    };
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || ''}</svg>`;
+}
+
+function mhHash(str) {
+    let h = 2166136261;
+    str = String(str || 'movie');
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+}
+function mhRng(seed) {
+    let a = seed >>> 0;
+    return function () {
+        a |= 0; a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+function mhEscXml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function mhSafeId(id) { return String(id).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+function mhWrapTitle(title, maxChars, maxLines) {
+    const words = String(title || 'Untitled').trim().split(/\s+/);
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+        let word = w;
+        while (word.length > maxChars) {
+            if (cur) { lines.push(cur); cur = ''; }
+            lines.push(word.slice(0, maxChars));
+            word = word.slice(maxChars);
+        }
+        if (!cur) cur = word;
+        else if ((cur + ' ' + word).length <= maxChars) cur += ' ' + word;
+        else { lines.push(cur); cur = word; }
+        if (lines.length >= maxLines) break;
+    }
+    if (cur && lines.length < maxLines) lines.push(cur);
+    if (lines.length > maxLines) lines.length = maxLines;
+    if (!lines.length) return ['Untitled'];
+    return lines;
+}
+
+function mhPosterSvg(meta) {
+    const [c1, c2, accent] = (meta && meta.palette) || ['#221A3A', '#07070D', '#7C3AED'];
+    const title = meta ? meta.title : 'MovieHub';
+    const genre = meta ? meta.genre : 'Movie';
+    const year = meta ? meta.year : '';
+    const lines = mhWrapTitle(title, 13, 3);
+    const startY = 366 - ((lines.length - 1) * 44) / 2;
+    const titleSvg = lines.map((ln, i) => `<text x="200" y="${(startY + i * 44).toFixed(0)}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="800" fill="#FFFFFF">${mhEscXml(ln)}</text>`).join('');
+    let sprockets = '';
+    for (let y = 110; y <= 530; y += 36) {
+        sprockets += `<rect x="14" y="${y}" width="10" height="18" rx="3"/><rect x="376" y="${y}" width="10" height="18" rx="3"/>`;
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600" viewBox="0 0 400 600">
+        <defs>
+            <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient>
+            <radialGradient id="glow" cx="0.75" cy="0.22" r="0.9"><stop offset="0" stop-color="${accent}" stop-opacity="0.55"/><stop offset="1" stop-color="${accent}" stop-opacity="0"/></radialGradient>
+            <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.85"/></linearGradient>
+        </defs>
+        <rect width="400" height="600" fill="url(#bg)"/>
+        <rect width="400" height="600" fill="url(#glow)"/>
+        <circle cx="300" cy="150" r="110" fill="${accent}" opacity="0.14"/>
+        <circle cx="110" cy="440" r="150" fill="${accent}" opacity="0.09"/>
+        <g opacity="0.15" fill="#FFFFFF">${sprockets}</g>
+        <circle cx="200" cy="200" r="56" fill="rgba(255,255,255,0.06)"/>
+        <polygon points="184,176 226,200 184,224" fill="rgba(255,255,255,0.12)"/>
+        <rect y="300" width="400" height="300" fill="url(#fade)"/>
+        <text x="200" y="76" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="${accent}" letter-spacing="2.5">MOVIEHUB ORIGINAL</text>
+        ${titleSvg}
+        <text x="200" y="552" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" fill="#E5E5F2" opacity="0.85">${mhEscXml(String(genre).toUpperCase())}${year ? ' • ' + year : ''}</text>
+    </svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+function mhBackdropSvg(meta) {
+    const pal = meta && meta.palette ? meta.palette : ['#221A3A', '#07070D', '#7C3AED'];
+    const [c1, c2, accent] = pal;
+    const seed = mhHash(String(meta ? meta.id : 'moviehub') + '|backdrop');
+    const rnd = mhRng(seed);
+    let sky = '';
+    let x = -30;
+    while (x < 1230) {
+        const w = 36 + Math.floor(rnd() * 64);
+        const h = 70 + Math.floor(rnd() * 230);
+        sky += `<rect x="${x}" y="${675 - h}" width="${w}" height="${h}" fill="#03030A" opacity="${(0.55 + rnd() * 0.3).toFixed(2)}"/>`;
+        x += w + 4 + Math.floor(rnd() * 16);
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675">
+        <defs>
+            <linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c2}"/><stop offset="0.55" stop-color="${c1}"/><stop offset="1" stop-color="#05050A"/></linearGradient>
+            <radialGradient id="g1" cx="0.78" cy="0.2" r="0.75"><stop offset="0" stop-color="${accent}" stop-opacity="0.55"/><stop offset="1" stop-color="${accent}" stop-opacity="0"/></radialGradient>
+            <radialGradient id="g2" cx="0.12" cy="0.85" r="0.7"><stop offset="0" stop-color="${accent}" stop-opacity="0.28"/><stop offset="1" stop-color="${accent}" stop-opacity="0"/></radialGradient>
+            <linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#05050A" stop-opacity="0"/><stop offset="1" stop-color="#05050A" stop-opacity="0.75"/></linearGradient>
+        </defs>
+        <rect width="1200" height="675" fill="url(#b)"/>
+        <rect width="1200" height="675" fill="url(#g1)"/>
+        <rect width="1200" height="675" fill="url(#g2)"/>
+        <g opacity="0.12" stroke="#FFFFFF" stroke-width="1.2">
+            <line x1="120" y1="0" x2="620" y2="675"/>
+            <line x1="320" y1="0" x2="820" y2="675"/>
+            <line x1="840" y1="0" x2="540" y2="675"/>
+        </g>
+        <circle cx="930" cy="190" r="150" fill="${accent}" opacity="0.14"/>
+        <circle cx="930" cy="190" r="90" fill="${accent}" opacity="0.16"/>
+        ${sky}
+        <rect y="360" width="1200" height="315" fill="url(#f)"/>
+    </svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+function mhFindPost(id) {
+    return posts.find(p => String(p.id) === String(id)) || null;
+}
+
+function mhMeta(post) {
+    const p = normalizePost(post);
+    const title = (p.movie_title && String(p.movie_title).trim()) || (p.content ? String(p.content).trim().split(/\n/)[0].substring(0, 48) : 'Untitled Movie');
+    const seed = mhHash(String(p.id) + '|' + title.toLowerCase());
+    const rnd = mhRng(seed);
+    const genre = MH_GENRE_LIST[Math.floor(rnd() * MH_GENRE_LIST.length)];
+    const year = 2018 + Math.floor(rnd() * 8);
+    const duration = 94 + Math.floor(rnd() * 56);
+    const rating = Math.round((3.6 + rnd() * 1.3) * 10) / 10;
+    const seller = p.author === 'Admin0' ? 'MovieHub Official' : (p.author || 'Unknown Seller');
+    const verified = p.author === 'Admin0';
+    const descTemplates = [
+        `A ${genre.toLowerCase()} story about unlikely heroes, risky choices and one last chance to make things right.`,
+        `When a quiet life is turned upside down, a small group of strangers must work together before time runs out.`,
+        `An intense ${genre.toLowerCase()} journey through loyalty, ambition and the cost of chasing what matters most.`,
+        `A gripping ${genre.toLowerCase()} tale where every decision changes the ending.`
+    ];
+    const description = descTemplates[Math.floor(rnd() * descTemplates.length)];
+    const palette = MH_GENRE_PALETTES[genre] || MH_GENRE_PALETTES.Action;
+    return {
+        id: p.id, title, genre, year, duration, rating, seller, verified, description, palette, seed,
+        price: Number(p.price || 0), locked: !!p.locked, hasAccess: !!p.hasAccess, author: p.author,
+        created_at: p.created_at || p.timestamp || 0, likes: p.likes_count || 0,
+        poster_url: p.poster_url || p.thumbnail_url || '', post: p
+    };
+}
+
+function mhMoviePosts() {
+    return posts.filter(isMoviePost).map(p => normalizePost(p));
+}
+
+function mhPosterSrc(meta) {
+    const p = meta.post;
+    if (meta.poster_url) return meta.poster_url;
+    const mediaUrl = p.media_url || (p.media && p.media.url) || '';
+    if (mediaUrl && !p.locked) {
+        const type = (p.media_type || (p.media && p.media.type) || '').toLowerCase();
+        const isVideo = type === 'video' || /\.(mp4|webm|mov|m4v|ogg)(\?|#|$)/i.test(mediaUrl);
+        if (!isVideo) return mediaUrl;
+    }
+    return mhPosterSvg(meta);
+}
+
+function mhHasTrailer(meta) {
+    const p = meta.post;
+    if (!isPostVideo(p)) return false;
+    const isPaywalled = p.locked && Number(p.price || 0) > 0 && !p.hasAccess;
+    return !isPaywalled;
+}
+
+function mhGetCart() {
+    try {
+        const a = JSON.parse(localStorage.getItem(MH_CART_KEY) || '[]');
+        return Array.isArray(a) ? a.map(String) : [];
+    } catch (e) { return []; }
+}
+function mhSaveCart(arr) {
+    try { localStorage.setItem(MH_CART_KEY, JSON.stringify(Array.from(new Set(arr.map(String))))); } catch (e) {}
+    mhUpdateHeaderBadges();
+}
+function mhInCart(id) { return mhGetCart().includes(String(id)); }
+function mhAddToCart(id) {
+    const sid = String(id);
+    const cart = mhGetCart();
+    if (!cart.includes(sid)) { cart.push(sid); mhSaveCart(cart); showSuccess('Added to cart'); }
+    else showInfo('Already in cart');
+}
+function mhRemoveFromCart(id) {
+    const sid = String(id);
+    mhSaveCart(mhGetCart().filter(x => x !== sid));
+}
+function mhOwnedMovies() {
+    return mhMoviePosts().map(m => mhMeta(m)).filter(m => m.post.locked && m.price > 0 && m.post.hasAccess);
+}
+
+function mhUpdateHeaderBadges() {
+    const cart = mhGetCart();
+    const badge = document.getElementById('mh-cart-badge');
+    if (badge) {
+        if (cart.length > 0) { badge.style.display = 'inline-flex'; badge.textContent = cart.length > 99 ? '99+' : String(cart.length); }
+        else badge.style.display = 'none';
+    }
+}
+
+function mhMatches(meta, cat, q) {
+    if (cat !== 'all' && meta.genre !== cat) return false;
+    if (q) {
+        const hay = (meta.title + ' ' + meta.genre + ' ' + meta.year + ' ' + meta.seller).toLowerCase();
+        if (!hay.includes(q)) return false;
+    }
+    return true;
+}
+
+function mhSortList(list) {
+    const s = mhState.sort;
+    const arr = list.slice();
+    if (s === 'newest') arr.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+    else if (s === 'rating') arr.sort((a, b) => (b.rating - a.rating) || (b.likes - a.likes));
+    else if (s === 'priceLow') arr.sort((a, b) => (a.price - b.price) || (b.rating - a.rating));
+    else if (s === 'priceHigh') arr.sort((a, b) => (b.price - a.price) || (b.rating - a.rating));
+    else arr.sort((a, b) => (b.likes - a.likes) || (b.rating - a.rating) || (new Date(b.created_at || 0) - new Date(a.created_at || 0)));
+    return arr;
+}
+
+function mhEmptyHtml(message, sub) {
+    const msg = message || 'No movies available yet.';
+    const s = sub || 'New titles will appear here as soon as they are added.';
+    return `<div class="mh-empty">
+        ${mhSvg('film', 42, 1.5)}
+        <p class="mh-empty-title">${escapeHtml(msg)}</p>
+        <p class="mh-empty-sub">${escapeHtml(s)}</p>
+        <button class="mh-btn mh-btn-secondary" onclick="mhRefreshMovies()">${mhSvg('refresh', 14)} Refresh</button>
+    </div>`;
+}
+function mhSkeletonHtml() {
+    const card = `<div class="mh-skel-card"><div class="mh-skel-poster"></div><div class="mh-skel-line"></div><div class="mh-skel-line short"></div><div class="mh-skel-line btn"></div></div>`;
+    return `<div class="mh-section"><div class="mh-section-head"><div class="mh-skel-line" style="width:120px;height:12px;margin:0;"></div></div><div class="mh-skel-grid">${card}${card}${card}${card}</div></div>`;
+}
+
+function mhGridHtml(list) {
+    return `<div class="mh-grid">${list.map(m => mhCreateCard(m)).join('')}</div>`;
+}
+
+function mhCreateCard(meta) {
+    const p = meta.post;
+    const isPaywalled = p.locked && meta.price > 0 && !p.hasAccess;
+    const owned = p.locked && meta.price > 0 && p.hasAccess;
+    const isFree = meta.price <= 0;
+    const trailer = mhHasTrailer(meta);
+    const sid = mhSafeId(p.id);
+    const poster = mhPosterSrc(meta);
+    const currentUsername = currentUserSession?.username;
+    const isAuthor = currentUsername === p.author;
+    const isAdmin = currentUsername === 'Admin0';
+    const visibility = p.visibility || 'public';
+    const progress = owned ? (18 + (meta.seed % 63)) : null;
+
+    let menuItems = `<button onclick="event.stopPropagation(); this.parentElement.classList.remove('active'); mhOpenDetails('${sid}')">${mhSvg('film', 14)} Details</button>`;
+    if (isPaywalled && !owned && !mhInCart(p.id)) menuItems += `<button onclick="event.stopPropagation(); this.parentElement.classList.remove('active'); mhAddToCart('${sid}'); mhRenderAll(true);">${mhSvg('plusCart', 14)} Add to Cart</button>`;
+    if (isAuthor || isAdmin) menuItems += `<button class="delete-btn" onclick="event.stopPropagation(); this.parentElement.classList.remove('active'); deletePost('${sid}')">${mhSvg('trash', 14)} Delete</button>`;
+    if (isAuthor) {
+        const privacyText = visibility === 'private' ? 'Make Public' : 'Make Private';
+        menuItems += `<button class="privacy-btn" onclick="event.stopPropagation(); this.parentElement.classList.remove('active'); togglePostPrivacy('${sid}', '${visibility}')">${mhSvg(visibility === 'private' ? 'globe' : 'lock', 14)} ${privacyText}</button>`;
+    }
+
+    let badge = '';
+    if (owned) badge = `<span class="mh-pill owned">${mhSvg('check', 10)} Owned</span>`;
+    else if (isPaywalled) badge = `<span class="mh-pill premium">${mhSvg('lock', 10)} Premium</span>`;
+    else if (isFree) badge = `<span class="mh-pill">${mhSvg('play', 10)} Free</span>`;
+    else badge = `<span class="mh-pill">${mhSvg('film', 10)} Movie</span>`;
+
+    const buyLabel = isPaywalled ? 'Buy Now' : 'Watch';
+    const buyClass = owned ? 'owned' : (isFree ? 'free' : '');
+    const buyAction = isPaywalled ? `mhOpenBuy('${sid}')` : `mhWatch('${sid}')`;
+
+    return `<div class="mh-card" data-post-id="${escapeHtml(String(p.id))}" onclick="mhOpenDetails('${sid}')">
+        <div class="mh-poster">
+            <img src="${poster}" alt="${escapeHtml(meta.title)}" loading="lazy" onerror="this.onerror=null;this.src='${mhPosterSvg(meta)}'">
+            <div class="mh-poster-top">${badge}</div>
+            ${progress ? `<div class="mh-progress"><i style="width:${progress}%"></i></div>` : ''}
+        </div>
+        <div class="mh-card-menu">
+            <button class="mh-icon-btn" title="More" onclick="event.stopPropagation(); togglePostMenu(this)">${mhSvg('more', 16)}</button>
+            <div class="post-dropdown">${menuItems}</div>
+        </div>
+        <div class="mh-card-body">
+            <div class="mh-card-title" title="${escapeHtml(meta.title)}">${escapeHtml(meta.title)}</div>
+            <div class="mh-card-meta"><span>${meta.year}</span><span class="mh-dot"></span><span>${escapeHtml(meta.genre)}</span><span class="mh-dot"></span><span>${meta.duration} min</span></div>
+            <div class="mh-card-rating">${mhSvg('star', 11)} ${meta.rating.toFixed(1)} <span class="mh-like-count">(${meta.likes || 0})</span></div>
+            <div class="mh-card-price-row"><span class="mh-price ${isFree ? 'free' : ''}">${isFree ? 'Free' : 'KSh ' + meta.price}</span></div>
+            <div class="mh-card-actions">
+                <button class="mh-btn mh-btn-buy ${buyClass}" onclick="event.stopPropagation(); ${buyAction}">${buyLabel}</button>
+                ${trailer ? `<button class="mh-btn mh-btn-trailer" title="Watch trailer" onclick="event.stopPropagation(); openTrailer('${sid}')">${mhSvg('play', 12)}</button>` : ''}
+            </div>
+        </div>
+    </div>`;
+}
+
+function mhSubHeaderHtml(title, iconName, showBack, subText) {
+    return `<div class="mh-section-head" style="margin-bottom:10px;">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            ${showBack ? `<button class="mh-icon-btn" style="width:30px;height:30px;border-radius:8px;flex:0 0 auto;" onclick="mhBackHome()" title="Back">${mhSvg('chevronLeft', 16)}</button>` : ''}
+            <h3 class="mh-section-title">${iconName ? mhSvg(iconName, 15) : ''}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${title}</span></h3>
+        </div>
+        ${subText ? `<span style="font-size:11px;color:#8E8EA6;white-space:nowrap;">${escapeHtml(subText)}</span>` : ''}
+    </div>`;
+}
+
+function mhRenderCategories() {
+    const cats = document.getElementById('mh-cats');
+    if (!cats) return;
+    cats.innerHTML = MH_CATEGORIES.map(c => `<button type="button" class="mh-cat ${mhState.category === c.id ? 'active' : ''}" data-cat="${c.id}">${mhSvg(c.icon, 14)}<span>${c.label}</span></button>`).join('');
+}
+
+function mhUpdateHero() {
+    const bg = document.getElementById('mh-hero-bg');
+    const art = document.getElementById('mh-hero-art');
+    if (!bg) return;
+    const all = mhMoviePosts().map(m => mhMeta(m));
+    const featured = all.slice().sort((a, b) => (b.likes - a.likes) || (b.rating - a.rating) || (new Date(b.created_at || 0) - new Date(a.created_at || 0)))[0];
+    bg.style.backgroundImage = `url("${featured ? mhBackdropSvg(featured) : mhBackdropSvg(null)}")`;
+    if (art) {
+        if (featured) art.innerHTML = `<img src="${mhPosterSrc(featured)}" alt="" onerror="this.style.display='none'">`;
+        else art.innerHTML = '';
+    }
+}
+
+function mhRenderContent() {
+    const content = document.getElementById('mh-content');
+    if (!content) return;
+    mhUpdateHeaderBadges();
+
+    if (!postsLoaded) {
+        content.innerHTML = mhSkeletonHtml();
+        return;
+    }
+
+    const all = mhMoviePosts().map(m => mhMeta(m));
+    if (all.length === 0) {
+        content.innerHTML = mhEmptyHtml('No movies available yet.');
+        return;
+    }
+
+    if (mhState.view === 'section' && mhState.section) {
+        const sec = MH_SECTIONS.find(s => s.key === mhState.section) || MH_SECTIONS[1];
+        const q = mhState.search.trim().toLowerCase();
+        let list = all.filter(m => mhMatches(m, mhState.category, q));
+        list = sec.apply(list, mhState, all);
+        content.innerHTML = mhSubHeaderHtml(escapeHtml(sec.title), sec.icon, true, `${list.length} title${list.length === 1 ? '' : 's'}`) +
+            (list.length ? mhGridHtml(list) : mhEmptyHtml('No movies in this section yet.', 'Try a different category or clear your search.'));
+        return;
+    }
+
+    const q = mhState.search.trim().toLowerCase();
+    if (q || mhState.category !== 'all') {
+        let filtered = all.filter(m => mhMatches(m, mhState.category, q));
+        filtered = mhSortList(filtered);
+        const title = q ? `Results for "${escapeHtml(mhState.search.trim())}"` : `${mhState.category} Movies`;
+        content.innerHTML = mhSubHeaderHtml(title, q ? 'search' : 'film', false, `${filtered.length} title${filtered.length === 1 ? '' : 's'}`) +
+            (filtered.length ? mhGridHtml(filtered) : mhEmptyHtml('No movies match your search.', 'Try another keyword or category.'));
+        return;
+    }
+
+    const secHtml = MH_SECTIONS.map(sec => {
+        let list = sec.apply(all.slice(), mhState, all);
+        if (!list.length) return '';
+        const shown = list.slice(0, 4);
+        return `<section class="mh-section" data-section="${sec.key}">
+            <div class="mh-section-head">
+                <h3 class="mh-section-title">${mhSvg(sec.icon, 15)} ${escapeHtml(sec.title)}</h3>
+                <button class="mh-see-all" onclick="mhViewSection('${sec.key}')">See All ${mhSvg('chevronRight', 12)}</button>
+            </div>
+            ${mhGridHtml(shown)}
+        </section>`;
+    }).join('');
+
+    content.innerHTML = secHtml || mhEmptyHtml();
+}
+
+function mhSig() {
+    return JSON.stringify([
+        postsLoaded, mhState.view, mhState.section, mhState.category, mhState.search, mhState.sort,
+        mhMoviePosts().map(p => [p.id, p.movie_title, p.content, p.price, p.locked, p.hasAccess, p.likes_count, p.media_url, p.media_type, p.visibility, p.created_at, p.poster_url])
+    ]);
+}
+
+function mhRenderAll(force) {
+    const sig = mhSig();
+    if (!force && sig === mhLastSig) { mhUpdateHeaderBadges(); return; }
+    mhLastSig = sig;
+    mhUpdateHero();
+    mhRenderCategories();
+    mhRenderContent();
+}
+
+function renderMoviesSection() {
+    const moviesColumn = document.getElementById('movies-column');
+    if (!moviesColumn) return;
+    let app = moviesColumn.querySelector('.mh-app');
+    if (!app) {
+        app = mhBuildApp();
+        moviesColumn.appendChild(app);
+        mhLastSig = '';
+    }
+    mhRenderAll(false);
+}
+
+function mhBuildApp() {
+    const app = document.createElement('div');
+    app.className = 'mh-app';
+    app.innerHTML = `
+        <div class="mh-header">
+            <div class="mh-topbar">
+                <div class="mh-brand">
+                    <div class="mh-brand-mark">${mhSvg('logo', 20)}</div>
+                    <div>
+                        <div class="mh-brand-name">Movie<span>Hub</span></div>
+                        <div class="mh-brand-sub">Watch more. Pay less.</div>
+                    </div>
+                </div>
+                <div class="mh-actions">
+                    <button class="mh-icon-btn" id="mh-purchases-btn" title="My Purchases">${mhSvg('ticket', 18)}</button>
+                    <button class="mh-icon-btn" id="mh-cart-btn" title="Cart">${mhSvg('cart', 18)}<span class="mh-badge" id="mh-cart-badge" style="display:none;">0</span></button>
+                    <button class="mh-icon-btn" id="mh-filter-btn" title="Sort & Filter">${mhSvg('filter', 18)}</button>
+                </div>
+            </div>
+            <div class="mh-search">
+                ${mhSvg('search', 16)}
+                <input type="search" id="mh-search-input" placeholder="Search movies, genres..." autocomplete="off" enterkeyhint="search">
+                <button class="mh-search-clear" id="mh-search-clear" title="Clear">${mhSvg('close', 14)}</button>
+            </div>
+        </div>
+        <div class="mh-hero" id="mh-hero">
+            <div class="mh-hero-bg" id="mh-hero-bg"></div>
+            <div class="mh-hero-overlay"></div>
+            <div class="mh-hero-content">
+                <span class="mh-hero-kicker">${mhSvg('film', 11)} MovieHub</span>
+                <h2 class="mh-hero-title">Discover Your Next Favorite Movie</h2>
+                <p class="mh-hero-sub">Buy movies and watch anytime.</p>
+                <button class="mh-hero-btn" id="mh-explore-btn">${mhSvg('play', 12)} Explore Movies</button>
+            </div>
+            <div class="mh-hero-art" id="mh-hero-art"></div>
+        </div>
+        <div class="mh-cats" id="mh-cats"></div>
+        <div id="mh-content"></div>
+    `;
+
+    const searchInput = app.querySelector('#mh-search-input');
+    const clearBtn = app.querySelector('#mh-search-clear');
+    const purchasesBtn = app.querySelector('#mh-purchases-btn');
+    const cartBtn = app.querySelector('#mh-cart-btn');
+    const filterBtn = app.querySelector('#mh-filter-btn');
+    const exploreBtn = app.querySelector('#mh-explore-btn');
+    const cats = app.querySelector('#mh-cats');
+
+    if (searchInput) {
+        searchInput.value = mhState.search || '';
+        searchInput.addEventListener('input', function () {
+            mhState.search = this.value;
+            if (clearBtn) clearBtn.style.display = this.value ? 'inline-flex' : 'none';
+            if (mhState.view !== 'home') { mhState.view = 'home'; mhState.section = null; }
+            mhRenderContent();
+            mhLastSig = mhSig();
+        });
+    }
+    if (clearBtn) {
+        clearBtn.style.display = (searchInput && searchInput.value) ? 'inline-flex' : 'none';
+        clearBtn.addEventListener('click', function () {
+            if (searchInput) searchInput.value = '';
+            mhState.search = '';
+            clearBtn.style.display = 'none';
+            mhRenderContent();
+            mhLastSig = mhSig();
+            if (searchInput) searchInput.focus();
+        });
+    }
+    if (purchasesBtn) purchasesBtn.addEventListener('click', openPurchasesSheet);
+    if (cartBtn) cartBtn.addEventListener('click', openCartSheet);
+    if (filterBtn) filterBtn.addEventListener('click', openSortSheet);
+    if (exploreBtn) exploreBtn.addEventListener('click', function () {
+        mhState.view = 'home';
+        mhState.section = null;
+        mhState.category = 'all';
+        mhState.search = '';
+        if (searchInput) searchInput.value = '';
+        if (clearBtn) clearBtn.style.display = 'none';
+        mhRenderAll(true);
+        const content = document.getElementById('mh-content');
+        if (content && content.scrollIntoView) content.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    if (cats) {
+        cats.addEventListener('click', function (e) {
+            const btn = e.target.closest('.mh-cat');
+            if (!btn) return;
+            mhState.category = btn.dataset.cat;
+            if (mhState.view !== 'home') { mhState.view = 'home'; mhState.section = null; }
+            mhRenderAll(true);
+        });
+    }
+
+    mhUpdateHeaderBadges();
+    return app;
+}
+
+function mhOpenDetails(postId) { openMovieDetails(postId); }
+function mhBackHome() { mhState.view = 'home'; mhState.section = null; mhRenderAll(true); }
+function mhViewSection(key) {
+    mhState.view = 'section';
+    mhState.section = key;
+    mhRenderAll(true);
+    const app = document.querySelector('.mh-app');
+    if (app && app.scrollIntoView) app.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function mhRefreshMovies() {
+    postsLoaded = false;
+    mhRenderAll(true);
+    loadPosts();
+}
+
+function mhOpenBuy(postId) {
+    const p = mhFindPost(postId);
+    if (!p) return;
+    const meta = mhMeta(p);
+    if (meta.post.locked && meta.price > 0 && !meta.post.hasAccess) openPurchaseModal(meta.post.id, meta.price);
+    else openMovieViewer(meta.post.id);
+}
+function mhWatch(postId) {
+    const p = mhFindPost(postId);
+    if (!p) return;
+    openMovieViewer(p.id);
+}
+function mhBuyFromDetails(postId) {
+    const p = mhFindPost(postId);
+    if (!p) return;
+    const meta = mhMeta(p);
+    if (meta.post.locked && meta.price > 0 && !meta.post.hasAccess) openPurchaseModal(meta.post.id, meta.price);
+    else openMovieViewer(meta.post.id);
+}
+function mhDetailsAddToCart(postId, btn) {
+    mhAddToCart(postId);
+    if (btn) {
+        btn.innerHTML = `${mhSvg('check', 15)} In Cart`;
+        btn.disabled = true;
+        btn.style.opacity = '.6';
+    }
+}
+function mhCartBuy(postId) {
+    mhCloseSheets();
+    const p = mhFindPost(postId);
+    if (!p) return;
+    const meta = mhMeta(p);
+    if (meta.post.locked && meta.price > 0 && !meta.post.hasAccess) openPurchaseModal(meta.post.id, meta.price);
+    else openMovieViewer(meta.post.id);
+}
+
+function mhCloseDetails() {
+    document.querySelectorAll('.mh-details-overlay').forEach(el => el.remove());
+    mhSyncBodyLock();
+}
+function mhCloseSheets() {
+    document.querySelectorAll('.mh-sheet-overlay').forEach(el => el.remove());
+    mhSyncBodyLock();
+}
+function mhSyncBodyLock() {
+    const locked = !!document.querySelector('.mh-details-overlay, .mh-sheet-overlay');
+    if (locked) document.body.style.overflow = 'hidden';
+    else {
+        const zoomOverlay = document.getElementById('zoom-overlay');
+        if (!zoomOverlay || zoomOverlay.style.display !== 'flex') document.body.style.overflow = '';
+    }
+}
+
+function mhSheet(title, icon, bodyHtml) {
+    document.querySelectorAll('.mh-sheet-overlay').forEach(el => el.remove());
+    const overlay = document.createElement('div');
+    overlay.className = 'mh-sheet-overlay';
+    overlay.innerHTML = `<div class="mh-sheet" onclick="event.stopPropagation()">
+        <div class="mh-sheet-head">
+            <h3 class="mh-sheet-title">${icon || ''} ${escapeHtml(title)}</h3>
+            <button class="mh-icon-btn" onclick="mhCloseSheets()" style="width:30px;height:30px;border-radius:50%;">${mhSvg('close', 15)}</button>
+        </div>
+        <div class="mh-sheet-body">${bodyHtml}</div>
+    </div>`;
+    overlay.addEventListener('click', function (e) { if (e.target === overlay) mhCloseSheets(); });
+    document.body.appendChild(overlay);
+    mhSyncBodyLock();
+    return overlay;
+}
+function mhSheetEmpty(icon, title, sub) {
+    return `<div class="mh-sheet-empty">${mhSvg(icon, 34, 1.5)}<div style="font-size:13px;font-weight:700;color:#D9D9EA;">${escapeHtml(title)}</div><div>${escapeHtml(sub)}</div></div>`;
+}
+
+function openCartSheet() {
+    const ids = mhGetCart();
+    const all = mhMoviePosts().map(m => mhMeta(m));
+    const items = all.filter(m => ids.includes(String(m.id)) && m.post.locked && m.price > 0 && !m.post.hasAccess);
+    const validIds = items.map(m => String(m.id));
+    if (validIds.length !== ids.length) mhSaveCart(validIds);
+    if (!items.length) {
+        mhSheet('Cart', mhSvg('cart', 16), mhSheetEmpty('cart', 'Your cart is empty', 'Add premium movies to your cart and check out whenever you are ready.'));
+        return;
+    }
+    const total = items.reduce((s, m) => s + m.price, 0);
+    const rows = items.map(m => {
+        const sid = mhSafeId(m.id);
+        return `<div class="mh-cart-item">
+            <div class="mh-cart-thumb"><img src="${mhPosterSrc(m)}" alt=""></div>
+            <div class="mh-cart-info">
+                <div class="mh-cart-title">${escapeHtml(m.title)}</div>
+                <div class="mh-cart-sub">${escapeHtml(m.genre)} • ${m.year} • ${m.duration} min</div>
+                <div class="mh-cart-price">KSh ${m.price}</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;flex:0 0 auto;align-items:flex-end;">
+                <button class="mh-btn mh-btn-primary" style="height:32px;padding:0 12px;font-size:11px;min-width:0;flex:0 0 auto;" onclick="mhCartBuy('${sid}')">${mhSvg('cart', 12)} Buy</button>
+                <button class="mh-cart-remove" title="Remove" onclick="mhRemoveFromCart('${sid}'); openCartSheet();">${mhSvg('trash', 15)}</button>
+            </div>
+        </div>`;
+    }).join('');
+    mhSheet('Cart', mhSvg('cart', 16), rows + `<div class="mh-cart-total"><span>Total</span><span>KSh ${total}</span></div>`);
+}
+
+function openPurchasesSheet() {
+    const owned = mhOwnedMovies();
+    if (!owned.length) {
+        mhSheet('My Purchases', mhSvg('ticket', 16), mhSheetEmpty('ticket', 'No purchases yet', 'Movies you buy will appear here for instant watching.'));
+        return;
+    }
+    const rows = owned.map(m => {
+        const sid = mhSafeId(m.id);
+        return `<div class="mh-cart-item">
+            <div class="mh-cart-thumb"><img src="${mhPosterSrc(m)}" alt=""></div>
+            <div class="mh-cart-info">
+                <div class="mh-cart-title">${escapeHtml(m.title)}</div>
+                <div class="mh-cart-sub">${escapeHtml(m.genre)} • ${m.year} • ${m.duration} min</div>
+                <div class="mh-cart-price" style="color:#86EFAC;">Purchased</div>
+            </div>
+            <button class="mh-btn mh-btn-primary" style="height:32px;padding:0 12px;font-size:11px;flex:0 0 auto;min-width:0;" onclick="mhCloseSheets(); mhWatch('${sid}')">${mhSvg('play', 12)} Watch</button>
+        </div>`;
+    }).join('');
+    mhSheet('My Purchases', mhSvg('ticket', 16), rows);
+}
+
+function openSortSheet() {
+    const opts = [['popular', 'Most Popular'], ['newest', 'Newest First'], ['rating', 'Top Rated'], ['priceLow', 'Price: Low to High'], ['priceHigh', 'Price: High to Low']];
+    const html = opts.map(([k, l]) => `<button class="mh-cart-item" style="cursor:pointer;text-align:left;color:#F5F5FA;" onclick="mhSetSort('${k}')">
+        <span style="flex:1;font-size:12.5px;font-weight:600;">${l}</span>
+        ${mhState.sort === k ? mhSvg('check', 16) : ''}
+    </button>`).join('');
+    mhSheet('Sort & Filter', mhSvg('filter', 16), html);
+}
+function mhSetSort(k) { mhState.sort = k; mhCloseSheets(); mhRenderAll(true); }
+
+function openTrailer(postId) {
+    const raw = mhFindPost(postId);
+    if (!raw) return showError('Movie not found');
+    const meta = mhMeta(raw);
+    if (!mhHasTrailer(meta)) { showInfo('Trailer preview is not available for this movie.'); return; }
+    const url = getPostPlayableMediaUrl(meta.post);
+    const body = `<div class="mh-trailer"><video controls autoplay playsinline src="${escapeHtml(url)}"></video></div>
+        <div style="font-size:11px;color:#8E8EA6;margin-top:8px;">${escapeHtml(meta.title)} — trailer preview</div>`;
+    mhSheet('Trailer', mhSvg('play', 16), body);
+}
+
+function openMovieDetails(postId) {
+    const raw = mhFindPost(postId);
+    if (!raw) { showError('Movie not found'); return; }
+    const meta = mhMeta(raw);
+    const p = meta.post;
+    const sid = mhSafeId(p.id);
+    const isPaywalled = p.locked && meta.price > 0 && !p.hasAccess;
+    const owned = p.locked && meta.price > 0 && p.hasAccess;
+    const isFree = meta.price <= 0;
+    const poster = mhPosterSrc(meta);
+    const backdrop = mhBackdropSvg(meta);
+    const inCart = mhInCart(p.id);
+    const sellerAvatar = meta.author === 'Admin0'
+        ? `<div class="mh-brand-mark" style="width:36px;height:36px;border-radius:10px;">${mhSvg('logo', 16)}</div>`
+        : `<img src="${escapeHtml(getUserProfile(meta.author).avatar || getAvatarUrl(meta.author))}" alt="" onerror="this.style.display='none'">`;
+
+    let trailerHtml;
+    if (mhHasTrailer(meta)) {
+        const videoUrl = getPostPlayableMediaUrl(p);
+        trailerHtml = `<div class="mh-trailer"><video controls playsinline preload="metadata" poster="${poster}" src="${escapeHtml(videoUrl)}"></video></div>`;
+    } else {
+        trailerHtml = `<div class="mh-trailer"><div class="mh-trailer-placeholder">
+            <div class="mh-play-circle">${mhSvg('play', 18)}</div>
+            <div style="font-weight:700;color:#C9C9DC;">Trailer preview unavailable</div>
+            <div style="font-size:10.5px;opacity:.8;">Watch the full movie after purchase</div>
+        </div></div>`;
+    }
+
+    let primaryBtn;
+    if (isPaywalled) primaryBtn = `<button class="mh-btn mh-btn-primary" onclick="mhBuyFromDetails('${sid}')">${mhSvg('cart', 15)} Buy Now — KSh ${meta.price}</button>`;
+    else primaryBtn = `<button class="mh-btn mh-btn-primary ${owned ? 'owned' : (isFree ? 'free' : '')}" onclick="mhWatch('${sid}')">${mhSvg('play', 14)} ${owned ? 'Watch Now' : 'Watch Free'}</button>`;
+
+    let secondaryBtns = '';
+    if (isPaywalled && !inCart) secondaryBtns += `<button class="mh-btn mh-btn-secondary" onclick="mhDetailsAddToCart('${sid}', this)">${mhSvg('plusCart', 15)} Add to Cart</button>`;
+    else if (isPaywalled && inCart) secondaryBtns += `<button class="mh-btn mh-btn-secondary" disabled style="opacity:.6;">${mhSvg('check', 15)} In Cart</button>`;
+    if (mhHasTrailer(meta)) secondaryBtns += `<button class="mh-btn mh-btn-secondary" onclick="openTrailer('${sid}')">${mhSvg('play', 13)} Trailer</button>`;
+
+    const overlay = document.createElement('div');
+    overlay.className = 'mh-details-overlay';
+    overlay.innerHTML = `
+        <div class="mh-details" onclick="event.stopPropagation()">
+            <div class="mh-details-backdrop" style="background-image:url('${backdrop}')">
+                <div class="mh-details-topbar">
+                    <button class="mh-icon-btn" onclick="mhCloseDetails()" title="Back">${mhSvg('chevronLeft', 18)}</button>
+                </div>
+            </div>
+            <div class="mh-details-main">
+                <div class="mh-details-poster"><img src="${poster}" alt="${escapeHtml(meta.title)}" onerror="this.onerror=null;this.src='${mhPosterSvg(meta)}'"></div>
+                <div class="mh-details-headinfo">
+                    <h2 class="mh-details-title">${escapeHtml(meta.title)}</h2>
+                    <div class="mh-details-meta">
+                        <span class="mh-meta-chip">${mhSvg('calendar', 12)} ${meta.year}</span>
+                        <span class="mh-meta-chip">${escapeHtml(meta.genre)}</span>
+                        <span class="mh-meta-chip">${mhSvg('clock', 12)} ${meta.duration} min</span>
+                        <span class="mh-meta-chip" style="color:#FBBF24;">${mhSvg('star', 11)} ${meta.rating.toFixed(1)}</span>
+                    </div>
+                </div>
+            </div>
+            <div class="mh-details-body">
+                <div class="mh-price-row-details">
+                    <div class="mh-price-big"><small>${isPaywalled ? 'Price' : (owned ? 'Purchased' : 'Price')}</small>${isFree ? 'Free' : 'KSh ' + meta.price}</div>
+                    <div style="font-size:10.5px;color:#8E8EA6;text-align:right;line-height:1.4;">
+                        ${owned ? 'You own this movie' : isPaywalled ? 'One-time purchase • Instant access' : 'Available to watch now'}<br>
+                        ${mhSvg('star', 10)} ${meta.rating.toFixed(1)} rating • ${meta.likes || 0} likes
+                    </div>
+                </div>
+                <div class="mh-details-btns">${primaryBtn}${secondaryBtns}</div>
+                <div>
+                    <div class="mh-details-section-title">${mhSvg('film', 14)} About this movie</div>
+                    <p class="mh-details-desc">${escapeHtml(meta.description)}</p>
+                </div>
+                <div>
+                    <div class="mh-details-section-title">${mhSvg('play', 13)} Trailer preview</div>
+                    ${trailerHtml}
+                </div>
+                <div>
+                    <div class="mh-details-section-title">${mhSvg('shield', 14)} Seller information</div>
+                    <div class="mh-seller">
+                        <div class="mh-seller-avatar">${sellerAvatar}</div>
+                        <div style="min-width:0;flex:1;">
+                            <div class="mh-seller-name">${escapeHtml(meta.seller)} ${meta.verified ? `<span class="mh-verified">${mhSvg('check', 9)} Verified</span>` : ''}</div>
+                            <div class="mh-seller-sub">${meta.verified ? 'Official MovieHub store • Secure checkout via M-Pesa' : 'Independent seller • Secure checkout via M-Pesa'}</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    overlay.addEventListener('click', function (e) { if (e.target === overlay) mhCloseDetails(); });
+    document.querySelectorAll('.mh-details-overlay').forEach(el => el.remove());
+    document.body.appendChild(overlay);
+    mhSyncBodyLock();
+}
+
+document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (document.querySelector('.mh-sheet-overlay')) { mhCloseSheets(); return; }
+    if (document.querySelector('.mh-details-overlay')) { mhCloseDetails(); }
+});
+
+// ===== End MovieHub =====
+
 function cleanupSupabaseRealtime() { try { if (supabasePublicChannel && supabaseClient) supabaseClient.removeChannel(supabasePublicChannel); } catch (e) {} try { if (supabasePrivateChannel && supabaseClient) supabaseClient.removeChannel(supabasePrivateChannel); } catch (e) {} supabasePublicChannel = null; supabasePrivateChannel = null; supabaseRealtimeInitializedForUser = null; if (window.realtimeFallbackInterval) clearInterval(window.realtimeFallbackInterval); }
 
 async function fetchOnlineUsers() {
@@ -7133,7 +8078,28 @@ function createPostElement(post) {
     return postDiv;
 }
 
-function togglePostMenu(button) { document.querySelectorAll('.post-dropdown.active').forEach(d => d.classList.remove('active')); const dropdown = button.nextElementSibling; if (dropdown) { dropdown.classList.toggle('active'); const closeDropdown = (e) => { if (!dropdown.contains(e.target) && e.target !== button) { dropdown.classList.remove('active'); document.removeEventListener('click', closeDropdown); } }; setTimeout(() => document.addEventListener('click', closeDropdown), 0); } }
+function togglePostMenu(button) {
+    const dropdown = button.nextElementSibling;
+    const isOpen = dropdown && dropdown.classList.contains('active');
+    document.querySelectorAll('.post-dropdown.active').forEach(d => {
+        d.classList.remove('active');
+        const c = d.closest('.mh-card');
+        if (c) c.classList.remove('mh-menu-open');
+    });
+    if (dropdown && !isOpen) {
+        dropdown.classList.add('active');
+        const card = button.closest('.mh-card');
+        if (card) card.classList.add('mh-menu-open');
+        const closeDropdown = (e) => {
+            if (!dropdown.contains(e.target) && e.target !== button) {
+                dropdown.classList.remove('active');
+                if (card) card.classList.remove('mh-menu-open');
+                document.removeEventListener('click', closeDropdown);
+            }
+        };
+        setTimeout(() => document.addEventListener('click', closeDropdown), 0);
+    }
+}
 
 async function togglePostPrivacy(postId, currentVisibility) {
     const newVisibility = currentVisibility === 'private' ? 'public' : 'private';
@@ -7143,7 +8109,7 @@ async function togglePostPrivacy(postId, currentVisibility) {
         if (!response.ok) { const error = await response.json(); throw new Error(error.error || 'Failed to change visibility'); }
         const data = await response.json();
         showSuccess(`Post is now ${data.visibility}`);
-        const postIndex = posts.findIndex(p => p.id === postId);
+        const postIndex = posts.findIndex(p => String(p.id) === String(postId));
         if (postIndex !== -1) posts[postIndex].visibility = newVisibility;
         renderPosts();
     } catch (error) { showError(error.message); }
@@ -7155,7 +8121,9 @@ async function deletePost(postId) {
     try {
         const response = await fetch(`/api/posts/${postId}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' }, body: JSON.stringify({ username: currentUserSession?.username }) });
         if (!response.ok) { const error = await response.json(); throw new Error(error.error || 'Failed to delete post'); }
-        posts = posts.filter(p => p.id !== postId);
+        posts = posts.filter(p => String(p.id) !== String(postId));
+        mhRemoveFromCart(postId);
+        mhCloseDetails();
         closeMovieViewer();
         renderPosts();
         showSuccess('Post deleted successfully');
@@ -7171,7 +8139,6 @@ function renderPosts() {
     const createBoxContainer = document.getElementById('create-post-box-container');
     if (createBoxContainer && !createBoxContainer.querySelector('.create-post-box')) setupCreatePostBox();
 
-    const moviePosts = posts.filter(isMoviePost).sort((a, b) => new Date(b.created_at || b.timestamp || 0) - new Date(a.created_at || a.timestamp || 0));
     const normalPosts = posts.filter(p => !isMoviePost(p)).sort((a, b) => new Date(b.created_at || b.timestamp || 0) - new Date(a.created_at || a.timestamp || 0));
 
     updatePostFeedTabs();
@@ -7200,62 +8167,8 @@ function renderPosts() {
         }
     }
 
-    if (moviesColumn) {
-        moviesColumn.innerHTML = '';
-        if (showMovies) {
-            const moviesSection = document.createElement('div');
-            moviesSection.id = 'movies-section';
-            moviesSection.className = 'movies-section';
-
-            if (moviePosts.length === 0) {
-                moviesSection.innerHTML = `<div class="movies-empty"><i class="fas fa-film"></i><p>No movies posted yet. Admin can create a movie post with a title and price.</p></div>`;
-            } else {
-                const featured = moviePosts[0];
-                const heroPoster = getPostPosterUrl(featured);
-                const heroIsVideo = isPostVideo(featured);
-                let heroArtHtml = '';
-                if (heroPoster) {
-                    if (heroIsVideo) {
-                        heroArtHtml = `<video src="${escapeHtml(heroPoster)}#t=0.1" muted playsinline preload="metadata" onerror="this.style.display='none';this.insertAdjacentHTML('afterend','<div class=\\'movies-hero-art-fallback\\'>🎬</div>')"></video>`;
-                    } else {
-                        heroArtHtml = `<img src="${escapeHtml(heroPoster)}" alt="Featured movie" onerror="this.style.display='none';this.insertAdjacentHTML('afterend','<div class=\\'movies-hero-art-fallback\\'>🎬</div>')">`;
-                    }
-                } else {
-                    heroArtHtml = `<div class="movies-hero-art-fallback">🎬</div>`;
-                }
-                const heroHtml = `
-                    <div class="movies-hero">
-                        <div class="movies-hero-text">
-                            <div class="movies-hero-kicker">🎬 MOVIEHUB</div>
-                            <h2 class="movies-hero-title">Top Movies<br><span>At Your Fingertips</span></h2>
-                            <p class="movies-hero-sub">Buy, Download & Watch Anytime, Anywhere!</p>
-                            <button class="movies-hero-btn" onclick="moviesHeroAction()"><i class="fas fa-shopping-cart"></i> Buy Now →</button>
-                        </div>
-                        <div class="movies-hero-art">${heroArtHtml}</div>
-                    </div>
-                `;
-                const categoriesHtml = `
-                    <div class="movie-categories">
-                        <div class="movie-category-chip"><span class="cat-icon">🎭</span>Action</div>
-                        <div class="movie-category-chip"><span class="cat-icon">😂</span>Comedy</div>
-                        <div class="movie-category-chip"><span class="cat-icon">🎭</span>Drama</div>
-                        <div class="movie-category-chip"><span class="cat-icon">🚀</span>Sci-Fi</div>
-                        <div class="movie-category-chip"><span class="cat-icon">👻</span>Horror</div>
-                        <div class="movie-category-chip"><span class="cat-icon">🎮</span>Animation</div>
-                        <div class="movie-category-chip"><span class="cat-icon">🕵️</span>Thriller</div>
-                        <div class="movie-category-chip"><span class="cat-icon">⋯</span>More</div>
-                    </div>
-                `;
-                const headerHtml = `<div class="movies-section-header"><h3 class="movies-section-title">🔥 Trending Movies</h3><button class="movies-see-all" onclick="moviesHeroAction()">See All →</button></div>`;
-                moviesSection.innerHTML = heroHtml + categoriesHtml + headerHtml;
-
-                const grid = document.createElement('div');
-                grid.className = 'movie-grid';
-                moviePosts.forEach(p => grid.appendChild(createMovieCard(p)));
-                moviesSection.appendChild(grid);
-            }
-            moviesColumn.appendChild(moviesSection);
-        }
+    if (showMovies) {
+        renderMoviesSection();
     }
 
     if (pendingPostId) {
@@ -7351,13 +8264,13 @@ async function likePost(postId) {
         const response = await fetch(`/api/posts/${postId}/like`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': localStorage.getItem('auth_token') ? `Bearer ${localStorage.getItem('auth_token')}` : '' }, body: JSON.stringify({ username }) });
         if (response.ok) {
             const result = await response.json();
-            const postIndex = posts.findIndex(p => p.id === postId);
+            const postIndex = posts.findIndex(p => String(p.id) === String(postId));
             if (postIndex >= 0) { posts[postIndex].likes = result.likesCount; posts[postIndex].likes_count = result.likesCount; posts[postIndex].userLiked = result.userLiked; updatePostLikesUI(postId, result.likesCount, result.userLiked); savePostsToLocalStorage(); }
         } else { const error = await response.json(); showError(error.error || 'Failed to like post'); likePostLocally(postId); }
     } catch (error) { showError('Failed to like post. Liking locally.'); likePostLocally(postId); }
 }
 
-function likePostLocally(postId) { const post = posts.find(p => p.id === postId); if (!post) return; const newCount = (post.likes_count || 0) + 1; post.likes = newCount; post.likes_count = newCount; post.userLiked = true; savePostsToLocalStorage(); updatePostLikesUI(postId, newCount, true); showSuccess('Liked!'); }
+function likePostLocally(postId) { const post = posts.find(p => String(p.id) === String(postId)); if (!post) return; const newCount = (post.likes_count || 0) + 1; post.likes = newCount; post.likes_count = newCount; post.userLiked = true; savePostsToLocalStorage(); updatePostLikesUI(postId, newCount, true); showSuccess('Liked!'); }
 function updatePostLikesUI(postId, likesCount, userLiked) {
     const postElement = document.querySelector(`[data-post-id="${postId}"]`);
     if (postElement) {
@@ -7369,6 +8282,11 @@ function updatePostLikesUI(postId, likesCount, userLiked) {
     if (movieCard) {
         const rating = movieCard.querySelector('.movie-rating');
         if (rating) rating.innerHTML = `<i class="fas fa-thumbs-up"></i> ${likesCount}`;
+    }
+    const mhCard = document.querySelector(`.mh-card[data-post-id="${postId}"]`);
+    if (mhCard) {
+        const lc = mhCard.querySelector('.mh-like-count');
+        if (lc) lc.textContent = `(${likesCount})`;
     }
 }
 
@@ -7397,7 +8315,7 @@ async function addComment(postId, text) {
         const response = await fetch(`/api/posts/${postId}/comments`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': localStorage.getItem('auth_token') ? `Bearer ${localStorage.getItem('auth_token')}` : '' }, body: JSON.stringify({ author_username: username, content: text }) });
         if (response.ok) {
             await loadCommentsForPost(postId);
-            const postIndex = posts.findIndex(p => p.id === postId);
+            const postIndex = posts.findIndex(p => String(p.id) === String(postId));
             if (postIndex >= 0) {
                 const newCount = (posts[postIndex].comments_count || 0) + 1;
                 posts[postIndex].comments_count = newCount;
@@ -7426,7 +8344,7 @@ function sharePost(postId) { const url = new URL(window.location.href); url.sear
 function addPostToFeed(post) {
     const normalized = normalizePost(post);
     if (!normalized || !normalized.id) return;
-    if (!posts.some(p => p.id === normalized.id)) posts.unshift(normalized);
+    if (!posts.some(p => String(p.id) === String(normalized.id))) posts.unshift(normalized);
     renderPosts();
 }
 function generatePostId() { return 'post_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9); }
@@ -7483,8 +8401,8 @@ let activePurchase = null;
 
 function openPurchaseModal(postId, price) {
     document.querySelectorAll('.purchase-modal-overlay').forEach(el => el.remove());
-    const post = posts.find(p => p.id === postId);
-    const titlePreview = post ? (post.movie_title ? `🎬 ${post.movie_title}` : String(post.content || '').substring(0, 60)) : 'Premium content';
+    const post = posts.find(p => String(p.id) === String(postId));
+    const titlePreview = post ? (post.movie_title ? post.movie_title : String(post.content || '').substring(0, 60)) : 'Premium content';
     const username = currentUserSession?.username || '';
     const defaultEmail = currentUserSession?.email || `${username}@gmail.com`;
     const lastPhone = localStorage.getItem('lastMpesaPhone') || '';
@@ -7563,7 +8481,7 @@ async function submitPurchase(postId, price) {
         if (!response.ok || !data.success) {
             if (response.status === 409 && data.already_owned) {
                 showPurchaseStatus('✅ You already own this item!', 'success');
-                setTimeout(() => { closePurchaseModal(); loadPosts(); }, 1500);
+                setTimeout(() => { closePurchaseModal(); mhCloseDetails(); mhRemoveFromCart(postId); loadPosts(); }, 1500);
                 return;
             }
             throw new Error(data.error || 'Failed to initiate payment');
@@ -7607,7 +8525,7 @@ async function pollPurchaseStatus(reference, postId) {
                 const purchase = data.purchase;
                 if (purchase && purchase.status === 'success') {
                     showPurchaseStatus('🎉 Payment successful! Unlocking...', 'success');
-                    setTimeout(() => { closePurchaseModal(); loadPosts(); showSuccess('✅ Purchase complete! Content unlocked.'); }, 1200);
+                    setTimeout(() => { closePurchaseModal(); mhCloseDetails(); mhRemoveFromCart(postId); loadPosts(); showSuccess('✅ Purchase complete! Content unlocked.'); }, 1200);
                     return;
                 } else if (purchase && purchase.status === 'failed') {
                     showPurchaseStatus('❌ Payment failed: ' + (purchase.failure_reason || 'try again'), 'error');
@@ -7657,7 +8575,7 @@ async function blockUser(usernameToBlock) { if (!confirm(`Are you sure you want 
 
 function initSocket() {
     if (operaMessenger.isOperaMini) { operaMessenger.startPolling((message) => { const isOwnMessage = message.username === currentUserSession?.username; const isAIResponse = message.username === 'AI' || message.username === 'Bot'; if (!isOwnMessage || isAIResponse) { let replyImageUrl = null; if (message.id && pendingReplyImages[message.id]) replyImageUrl = pendingReplyImages[message.id]; if (message.id) { messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache(); } displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to, message.username, message.id, true, null, null, message.image_url, replyImageUrl, message.created_at || new Date().toISOString()); if (document.visibilityState !== 'visible' && !isOwnMessage) showNotification(message.username, message.content); } }, (messageId) => { const messageElement = document.querySelector(`[data-id="${messageId}"]`); if (messageElement) { messageElement.remove(); showSuccess('Message deleted (by another user)'); } delete messageContentCache[messageId]; saveMessageCache(); if (replyToMessageId && replyToMessageId === messageId) updateReplyPreviewDeleted(); }); setTimeout(() => loadMessages(), 1000); return; }
-    try { socket = io({ transports: ['polling', 'websocket'], upgrade: false, forceNew: true, reconnection: true, reconnectionAttempts: 10, reconnectionDelay: 1000, reconnectionDelayMax: 5000, timeout: 20000 }); socket.on('connect', () => { const username = currentUserSession?.username; if (username) { socket.emit('user-online', username); socket.emit('join-user-room', username); } setTimeout(addTouchListenersToExistingMessages, 1000); socket.on('game-update', handleGameUpdate); }); socket.on('new-message', (message) => { const isOwnMessage = message.username === currentUserSession?.username; const isAIResponse = message.username === 'AI' || message.username === 'Bot'; if (isOwnMessage) { const userMessages = document.querySelectorAll(`.message[data-username="${message.username}"]:not([data-id]), .message.sent:not([data-id])`); userMessages.forEach(msg => { if (msg.dataset.content === message.content && !msg.dataset.id) { msg.dataset.id = message.id; msg.setAttribute('data-id', message.id); } }); } if (message.id) { messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache(); } const existingMessage = document.querySelector(`[data-id="${message.id}"]`); if (!existingMessage && (!isOwnMessage || isAIResponse)) { let replyImageUrl = null; if (message.id && pendingReplyImages[message.id]) replyImageUrl = pendingReplyImages[message.id]; displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to, message.username, message.id, true, null, null, message.image_url, replyImageUrl, message.created_at || new Date().toISOString()); if (document.visibilityState !== 'visible' && !isOwnMessage) showNotification(message.username, message.content); } }); socket.on('chat-messages', (messages) => renderMessages(messages, true)); socket.on('message-deleted', (messageId) => { const messageElement = document.querySelector(`[data-id="${messageId}"]`); if (messageElement) { messageElement.remove(); showSuccess('Message deleted (by another user)'); } delete messageContentCache[messageId]; saveMessageCache(); if (replyToMessageId && replyToMessageId === messageId) updateReplyPreviewDeleted(); }); socket.on('clear-all-messages', () => { const chatContainer = document.getElementById('chat-container'); if (chatContainer) { chatContainer.innerHTML = ''; showInfo('All public messages have been cleared by Admin0.'); } messageContentCache = {}; saveMessageCache(); }); socket.on('user-status-change', (data) => { onlineUsers = data.onlineUsers || []; updateOnlineUsersList(onlineUsers); if (data.username && data.status) updateAllMessagesFromUser(data.username, data.status, data.lastSeen); updateUserStatusIndicator(data.username, data.status, data.lastSeen); }); socket.on('user-typing-start', (data) => showTypingIndicator(data.username)); socket.on('user-typing-stop', (data) => hideTypingIndicator(data.username)); socket.on('post-deleted', (postId) => { posts = posts.filter(p => p.id !== postId); renderPosts(); }); socket.on('post-visibility-changed', (updatedPost) => { const index = posts.findIndex(p => p.id === updatedPost.id); if (index !== -1) posts[index] = normalizePost(updatedPost); renderPosts(); }); socket.on('disconnect', (reason) => {}); socket.on('connect_error', (error) => {}); const heartbeatInterval = setInterval(() => { const username = currentUserSession?.username; if (username && socket.connected) socket.emit('user-online', username); }, 120000); window.addEventListener('beforeunload', () => { clearInterval(heartbeatInterval); if (window.socketFallback) clearInterval(window.socketFallback); if (operaMessenger) operaMessenger.stopPolling(); if (usersRefreshInterval) clearInterval(usersRefreshInterval); saveMessageCache(); if (gameRoomCode && socket) socket.emit('leave-game-room', gameRoomCode); }); } catch (e) {}
+    try { socket = io({ transports: ['polling', 'websocket'], upgrade: false, forceNew: true, reconnection: true, reconnectionAttempts: 10, reconnectionDelay: 1000, reconnectionDelayMax: 5000, timeout: 20000 }); socket.on('connect', () => { const username = currentUserSession?.username; if (username) { socket.emit('user-online', username); socket.emit('join-user-room', username); } setTimeout(addTouchListenersToExistingMessages, 1000); socket.on('game-update', handleGameUpdate); }); socket.on('new-message', (message) => { const isOwnMessage = message.username === currentUserSession?.username; const isAIResponse = message.username === 'AI' || message.username === 'Bot'; if (isOwnMessage) { const userMessages = document.querySelectorAll(`.message[data-username="${message.username}"]:not([data-id]), .message.sent:not([data-id])`); userMessages.forEach(msg => { if (msg.dataset.content === message.content && !msg.dataset.id) { msg.dataset.id = message.id; msg.setAttribute('data-id', message.id); } }); } if (message.id) { messageContentCache[message.id] = { content: message.content, image_url: message.image_url || null }; saveMessageCache(); } const existingMessage = document.querySelector(`[data-id="${message.id}"]`); if (!existingMessage && (!isOwnMessage || isAIResponse)) { let replyImageUrl = null; if (message.id && pendingReplyImages[message.id]) replyImageUrl = pendingReplyImages[message.id]; displayMessage(message.content, isOwnMessage ? 'sent' : 'received', message.reply_to, message.username, message.id, true, null, null, message.image_url, replyImageUrl, message.created_at || new Date().toISOString()); if (document.visibilityState !== 'visible' && !isOwnMessage) showNotification(message.username, message.content); } }); socket.on('chat-messages', (messages) => renderMessages(messages, true)); socket.on('message-deleted', (messageId) => { const messageElement = document.querySelector(`[data-id="${messageId}"]`); if (messageElement) { messageElement.remove(); showSuccess('Message deleted (by another user)'); } delete messageContentCache[messageId]; saveMessageCache(); if (replyToMessageId && replyToMessageId === messageId) updateReplyPreviewDeleted(); }); socket.on('clear-all-messages', () => { const chatContainer = document.getElementById('chat-container'); if (chatContainer) { chatContainer.innerHTML = ''; showInfo('All public messages have been cleared by Admin0.'); } messageContentCache = {}; saveMessageCache(); }); socket.on('user-status-change', (data) => { onlineUsers = data.onlineUsers || []; updateOnlineUsersList(onlineUsers); if (data.username && data.status) updateAllMessagesFromUser(data.username, data.status, data.lastSeen); updateUserStatusIndicator(data.username, data.status, data.lastSeen); }); socket.on('user-typing-start', (data) => showTypingIndicator(data.username)); socket.on('user-typing-stop', (data) => hideTypingIndicator(data.username)); socket.on('post-deleted', (postId) => { posts = posts.filter(p => String(p.id) !== String(postId)); renderPosts(); }); socket.on('post-visibility-changed', (updatedPost) => { const index = posts.findIndex(p => String(p.id) === String(updatedPost.id)); if (index !== -1) posts[index] = normalizePost(updatedPost); renderPosts(); }); socket.on('disconnect', (reason) => {}); socket.on('connect_error', (error) => {}); const heartbeatInterval = setInterval(() => { const username = currentUserSession?.username; if (username && socket.connected) socket.emit('user-online', username); }, 120000); window.addEventListener('beforeunload', () => { clearInterval(heartbeatInterval); if (window.socketFallback) clearInterval(window.socketFallback); if (operaMessenger) operaMessenger.stopPolling(); if (usersRefreshInterval) clearInterval(usersRefreshInterval); saveMessageCache(); if (gameRoomCode && socket) socket.emit('leave-game-room', gameRoomCode); }); } catch (e) {}
 }
 
 function updateReplyPreviewDeleted() { if (elements.replyPreview) { elements.replyPreview.innerHTML = `<div class="reply-preview" style="background-color: #ffebee; border-left-color: #f44336;"><div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:#d32f2f;">The message you replied to was deleted.</span><button onclick="clearReply()" style="margin-left:5px;font-size:12px;padding:2px 5px;">Cancel</button></div></div>`; } }
@@ -7667,6 +8585,6 @@ const currentUserForInit = currentUserSession?.username;
 if (currentUserForInit) { showContainer('chat'); const chatInput = document.querySelector('.chat-input'); if (chatInput) chatInput.style.display = 'flex'; updateProfileSection(); initSocket(); setupTypingHandlers(); setupTypingDetection(); setupTypingSocketEvents(); document.addEventListener('visibilitychange', handleVisibilityChange); window.addEventListener('beforeunload', handleBeforeUnload); window.addEventListener('pagehide', handlePageHide); if (hasVerifiedCode()) enableSQLEditorAccess(); initCheckers(); publishPresence(); }
 document.addEventListener('click', function (e) { if (e.target.tagName === 'IMG' && e.target.closest('.message')) openZoom(e.target.src); });
 // --- END OF JAVASCRIPT CODE ---
-    </script>
+</script>
 </body>
 </html>
